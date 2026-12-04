@@ -153,7 +153,7 @@ function QuickEditModal({ event, pendingForEvent = [], userId, onClose, onSaved 
               <span>
                 {pendingForEvent.length} pending{' '}
                 {pendingForEvent.length === 1 ? 'edit is' : 'edits are'} already waiting for
-                Marketing approval:
+                final approval:
               </span>
             </div>
             <ul className="mt-2 space-y-1.5 pl-5 list-disc">
@@ -473,7 +473,7 @@ export default function DirectCalendarEditorPage() {
                   )}
                   {ev.status === 'PENDING_APPROVAL' && pendingCount === 0 && (
                     <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10.5px] font-bold text-amber-700 border border-amber-200">
-                      Pending Marketing Approval
+                      Pending For Review
                     </span>
                   )}
                   {perms.can_edit_events && (
