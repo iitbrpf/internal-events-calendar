@@ -153,7 +153,7 @@ function QuickEditModal({ event, pendingForEvent = [], userId, onClose, onSaved 
               <span>
                 {pendingForEvent.length} pending{' '}
                 {pendingForEvent.length === 1 ? 'edit is' : 'edits are'} already waiting for
-                final approval:
+                final checks:
               </span>
             </div>
             <ul className="mt-2 space-y-1.5 pl-5 list-disc">
@@ -435,7 +435,7 @@ export default function DirectCalendarEditorPage() {
         <header className="mb-8 sm:mb-10">
 
           <h1 className="mt-3 text-3xl sm:text-[42px] font-extrabold tracking-tight leading-[1.1] text-[#1b2e4b]">
-            Events &amp; <span className="text-[#b85478]">Experiences.</span>
+            ASPIRE Yearly &amp; <span className="text-[#b85478]">Events & Visits Calendar.</span>
           </h1>
           <p className="mt-2.5 text-sm sm:text-[15px] text-[#5f6c80]">
             {perms.can_edit_events || perms.canCreateEvent

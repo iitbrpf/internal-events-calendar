@@ -85,6 +85,8 @@ GRANT SELECT ON public.event_approvals TO authenticated;
 GRANT SELECT ON public.audit_logs TO authenticated;
 GRANT SELECT, INSERT ON public.import_jobs TO authenticated;
 
+GRANT ALL ON public.profiles, public.events, public.event_approvals, public.audit_logs, public.import_jobs TO service_role;
+
 -- ----------------------------------------------------------------------------
 -- 2. Enable RLS on all application tables
 --    Note: Keep ENABLE ROW LEVEL SECURITY (without FORCE) so that anon and

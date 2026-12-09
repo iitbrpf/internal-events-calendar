@@ -52,43 +52,59 @@ Deno.serve(async (req: Request) => {
 
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
     const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-    if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
+    if (!supabaseUrl || !supabaseServiceRoleKey) {
       return jsonResponse({ error: 'Server environment is misconfigured.' }, 500);
     }
 
     const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return jsonResponse({ error: 'Missing Authorization header.' }, 401);
+    if (!authHeader || !authHeader.toLowerCase().startsWith('bearer ')) {
+      return jsonResponse({ error: 'Missing Authorization Bearer token.' }, 401);
     }
 
-    // 1. Verify caller identity using their JWT
-    const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } },
+    const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
     });
 
+    // 1. Verify caller identity using their JWT directly via adminClient
     const {
       data: { user: caller },
       error: callerError,
-    } = await callerClient.auth.getUser();
+    } = await adminClient.auth.getUser(jwt);
 
     if (callerError || !caller) {
-      return jsonResponse({ error: 'Invalid or expired session.' }, 401);
+      return jsonResponse(
+        { error: callerError?.message || 'Invalid or expired session.' },
+        401
+      );
     }
 
-    // 2. Verify caller is an active SUPER_ADMIN directly from profiles (never trust client role claims)
-    const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
-
+    // 2. Verify caller is an active SUPER_ADMIN or has dynamic can_manage_users privilege
     const { data: callerProfile, error: profileError } = await adminClient
       .from('profiles')
-      .select('id, role, is_active')
+      .select('id, role, is_active, permissions')
       .eq('id', caller.id)
       .single();
 
-    if (profileError || !callerProfile || !callerProfile.is_active || callerProfile.role !== 'SUPER_ADMIN') {
-      return jsonResponse({ error: 'Forbidden: active SUPER_ADMIN role required.' }, 403);
+    const canManage =
+      callerProfile?.is_active === true &&
+      (callerProfile.role === 'SUPER_ADMIN' ||
+        Boolean((callerProfile.permissions as Record<string, unknown> | null)?.can_manage_users));
+
+    if (profileError || !canManage) {
+      return jsonResponse(
+        {
+          error: profileError
+            ? `Profile check failed: ${profileError.message}`
+            : `Forbidden: active SUPER_ADMIN or Manage Users privilege required (your role: "${callerProfile?.role ?? 'none'}").`,
+        },
+        403
+      );
     }
 
     // 3. Validate payload

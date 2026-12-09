@@ -87,12 +87,8 @@ export default function PublicCalendarPage() {
         {/* Editorial Hero Header */}
         <header className="mb-7 sm:mb-9 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#fce7f0]/80 px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.16em] text-[#b85478]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#b85478]" />
-              <span>Upcoming Events</span>
-            </div>
             <h1 className="mt-3 text-3xl sm:text-[44px] font-extrabold tracking-tight leading-[1.1] text-[#1b2e4b]">
-              Events &amp; <span className="text-[#b85478]">Experiences.</span>
+              ASPIRE IITBRPF Yearly <span className="text-[#b85478]">Events &amp; Visits Calendar.</span>
             </h1>
             <p className="mt-2.5 max-w-xl text-sm sm:text-[15.5px] leading-relaxed text-[#5f6c80]">
               Discover conferences, workshops and conversations shaping innovation.

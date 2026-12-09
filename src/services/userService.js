@@ -35,15 +35,40 @@ export async function updateUserProfile(userId, updates) {
  * Edge Function (`admin-create-user`). Never uses service_role in the browser.
  */
 export async function createStaffUser({ full_name, email, password, role, department, permissions }) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    throw new Error('Your session has expired. Please sign out and sign in again.');
+  }
+
   const { data, error } = await supabase.functions.invoke('admin-create-user', {
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
     body: { full_name, email, password, role, department, permissions },
   });
 
   if (error) {
-    throw new Error(
-      error.message ||
-        'Failed to invoke admin-create-user Edge Function. Ensure the function is deployed.'
-    );
+    // Extract the actual error message returned by the Edge Function (instead of generic "non-2xx")
+    let detailedMessage = error.message;
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const errBody = await error.context.json();
+        if (errBody?.error || errBody?.message) {
+          detailedMessage = errBody.error || errBody.message;
+        }
+      } else if (error.context && typeof error.context.text === 'function') {
+        const errText = await error.context.text();
+        if (errText) detailedMessage = errText;
+      }
+    } catch {
+      // Fall back to default error.message
+    }
+
+    const status = error.context?.status ? ` (HTTP ${error.context.status})` : '';
+    throw new Error(`${detailedMessage}${status}`);
   }
 
   if (data?.error) {
