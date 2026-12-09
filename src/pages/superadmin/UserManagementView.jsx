@@ -2,14 +2,24 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Eye,
+  EyeOff,
   Plus,
   ShieldCheck,
   Sliders,
+  Trash2,
   UserCheck,
+  Users,
   UserX,
   X,
 } from 'lucide-react';
-import { createStaffUser, fetchAllProfiles, updateUserProfile } from '../../services/userService';
+import {
+  createStaffUser,
+  deleteStaffUser,
+  fetchAllProfiles,
+  updateUserProfile,
+} from '../../services/userService';
+import { fetchJobDomainsWithMembers } from '../../services/domainService';
 import {
   getDefaultPermissionsForRole,
   PRIVILEGE_DEFINITIONS,
@@ -18,6 +28,18 @@ import {
   SUGGESTED_ROLES,
 } from '../../utils/permissions';
 import { useAuth } from '../../hooks/useAuth';
+
+const ZERO_PERMISSIONS = Object.freeze({
+  can_create_events: false,
+  can_edit_events: false,
+  can_delete_events: false,
+  can_approve_events: false,
+  can_publish_events: false,
+  can_import_excel: false,
+  can_export_excel: false,
+  can_manage_users: false,
+  can_view_audit_logs: false,
+});
 
 function PrivilegesGrid({ permissions, disabled = false, onToggle }) {
   return (
@@ -234,6 +256,12 @@ export default function UserManagementView() {
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [showBulkPanel, setShowBulkPanel] = useState(false);
+  const [teamMembers, setTeamMembers] = useState([]);
+  const [loadingTeam, setLoadingTeam] = useState(false);
+  const [bulkPassword, setBulkPassword] = useState('');
+  const [showBulkPwd, setShowBulkPwd] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState(null); // { current, total, currentName }
   const [form, setForm] = useState({
     full_name: '',
     email: '',
@@ -277,6 +305,26 @@ export default function UserManagementView() {
     }
   };
 
+  const handleDeleteUser = async (user) => {
+    const ok = window.confirm(
+      `Permanently delete "${user.full_name}" (${user.email})?\n\nThis removes their login account and cannot be undone. Existing events and audit logs are preserved.`
+    );
+    if (!ok) return;
+
+    setError(null);
+    setNotice(null);
+    setUpdatingId(user.id);
+    try {
+      await deleteStaffUser(user.id);
+      setUsers((prev) => prev.filter((u) => u.id !== user.id));
+      setNotice(`Permanently deleted user ${user.full_name} (${user.email}).`);
+    } catch (err) {
+      setError(err.message || 'Failed to delete user.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   const handleCreateUser = async (e) => {
     e.preventDefault();
     setError(null);
@@ -301,6 +349,99 @@ export default function UserManagementView() {
       setError(err.message || 'Failed to create user.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const openBulkPanel = async () => {
+    const next = !showBulkPanel;
+    setShowBulkPanel(next);
+    if (next) {
+      setShowCreateForm(false);
+      setLoadingTeam(true);
+      setError(null);
+      try {
+        const domains = await fetchJobDomainsWithMembers();
+        const flat = [];
+        const seenEmails = new Set();
+        for (const d of domains) {
+          for (const m of d.members || []) {
+            const emailKey = m.email.trim().toLowerCase();
+            if (seenEmails.has(emailKey)) continue;
+            seenEmails.add(emailKey);
+            flat.push({
+              full_name: m.full_name,
+              email: emailKey,
+              role: (m.designation || 'Team Member').slice(0, 60),
+              department: d.name,
+            });
+          }
+        }
+        setTeamMembers(flat);
+      } catch (err) {
+        setError(err.message || 'Failed to load team members from Job Domains.');
+      } finally {
+        setLoadingTeam(false);
+      }
+    }
+  };
+
+  const existingEmails = new Set(users.map((u) => (u.email || '').trim().toLowerCase()));
+  const missingTeamMembers = teamMembers.filter((m) => !existingEmails.has(m.email));
+
+  const handleBulkProvision = async (e) => {
+    e.preventDefault();
+    if (bulkPassword.length < 10) {
+      setError('Temporary password must be at least 10 characters long.');
+      return;
+    }
+    if (missingTeamMembers.length === 0) return;
+
+    const ok = window.confirm(
+      `Create login accounts for ${missingTeamMembers.length} ASPIRE team member(s) with ZERO privileges by default?\n\nExisting accounts will be left untouched.`
+    );
+    if (!ok) return;
+
+    setError(null);
+    setNotice(null);
+    let createdCount = 0;
+    const failures = [];
+
+    for (let i = 0; i < missingTeamMembers.length; i++) {
+      const m = missingTeamMembers[i];
+      setBulkProgress({
+        current: i + 1,
+        total: missingTeamMembers.length,
+        currentName: m.full_name,
+      });
+      try {
+        const created = await createStaffUser({
+          full_name: m.full_name,
+          email: m.email,
+          password: bulkPassword,
+          role: m.role,
+          department: m.department,
+          permissions: ZERO_PERMISSIONS,
+        });
+        if (created) {
+          setUsers((prev) => [created, ...prev]);
+          createdCount++;
+        }
+      } catch (err) {
+        failures.push(`${m.email}: ${err.message}`);
+      }
+    }
+
+    setBulkProgress(null);
+    setBulkPassword('');
+    if (failures.length > 0) {
+      setError(
+        `Provisioned ${createdCount} account(s), but ${failures.length} failed: ${failures.slice(0, 3).join(' | ')}`
+      );
+    } else {
+      setShowBulkPanel(false);
+      setNotice(
+        `Successfully created ${createdCount} team member account(s) with 0/9 privileges. You can grant access to any user individually via "Edit Privileges".`
+      );
     }
   };
 
@@ -329,15 +470,124 @@ export default function UserManagementView() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2c4368] transition-colors cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>{showCreateForm ? 'Close Form' : 'Create New User'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={openBulkPanel}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-3.5 py-2 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] transition-colors cursor-pointer"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>{showBulkPanel ? 'Close Bulk Sync' : 'Provision Team (0 Access)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowBulkPanel(false);
+                setShowCreateForm((v) => !v);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#2c4368] transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>{showCreateForm ? 'Close Form' : 'Create New User'}</span>
+            </button>
+          </div>
         </div>
+
+        {/* Bulk Provision Team Members from Job Domains (0/9 Permissions) */}
+        {showBulkPanel && (
+          <form
+            onSubmit={handleBulkProvision}
+            className="mt-5 space-y-4 rounded-xl border border-[#e5d5de] bg-[#fdf9fb] p-5"
+          >
+            <div>
+              <p className="text-xs font-extrabold text-[#1b2e4b]">
+                Bulk Provision ASPIRE Team Members (Zero Access by Default)
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#64748b]">
+                Creates login accounts for everyone in <strong>Teams &amp; Domains</strong> who
+                doesn&apos;t already have an account. Every new user gets <strong>0 / 9</strong>{' '}
+                privileges (read-only calendar + duty notifications) until you grant access.
+              </p>
+            </div>
+
+            {loadingTeam ? (
+              <p className="text-xs text-[#64748b]">Checking team directory...</p>
+            ) : teamMembers.length === 0 ? (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                No members found in Teams &amp; Domains yet. Run <code>seed_aspire_teams.sql</code>{' '}
+                in Supabase SQL Editor first.
+              </p>
+            ) : missingTeamMembers.length === 0 ? (
+              <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                All {teamMembers.length} team members already have login accounts!
+              </p>
+            ) : (
+              <>
+                <div className="rounded-lg border border-[#e7ebf2] bg-white p-3">
+                  <p className="text-[11px] font-bold text-[#1b2e4b] mb-2">
+                    {missingTeamMembers.length} member(s) will be created (
+                    {teamMembers.length - missingTeamMembers.length} already exist &amp; will be
+                    skipped):
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                    {missingTeamMembers.map((m) => (
+                      <span
+                        key={m.email}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#e5e9f0] bg-[#f8f9fc] px-2.5 py-0.5 text-[10.5px] font-medium text-[#1b2e4b]"
+                      >
+                        <span>{m.full_name}</span>
+                        <span className="text-[#8a94a6]">({m.email})</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+                  <div className="sm:col-span-7">
+                    <label className="block text-xs font-bold text-[#1b2e4b] mb-1">
+                      Temporary Initial Password for New Accounts * (min 10 chars)
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showBulkPwd ? 'text' : 'password'}
+                        required
+                        minLength={10}
+                        disabled={Boolean(bulkProgress)}
+                        value={bulkPassword}
+                        onChange={(e) => setBulkPassword(e.target.value)}
+                        placeholder="e.g. Aspire@2026#Temp"
+                        className="w-full rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 pr-9 text-xs text-[#1b2e4b]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowBulkPwd((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8a94a6] hover:text-[#1b2e4b] cursor-pointer"
+                        aria-label={showBulkPwd ? 'Hide password' : 'Show password'}
+                      >
+                        {showBulkPwd ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-5">
+                    <button
+                      type="submit"
+                      disabled={Boolean(bulkProgress)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#b85478] px-4 py-2 text-xs font-bold text-white hover:bg-[#9c4263] disabled:opacity-60 cursor-pointer"
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      <span>
+                        {bulkProgress
+                          ? `Creating ${bulkProgress.current}/${bulkProgress.total}: ${bulkProgress.currentName}`
+                          : `Provision ${missingTeamMembers.length} Accounts (0 Access)`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </form>
+        )}
 
         {error && (
           <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
@@ -574,6 +824,19 @@ export default function UserManagementView() {
                             </>
                           )}
                         </button>
+
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleDeleteUser(u)}
+                            title="Permanently delete user"
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

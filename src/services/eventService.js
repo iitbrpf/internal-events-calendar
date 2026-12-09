@@ -9,7 +9,11 @@ export async function fetchPublishedEvents() {
   const { data, error } = await supabase
     .from('events')
     .select(
-      'id, external_id, title, description, start_date, end_date, location, organizer, category, banner_url, registration_url, event_page_url, status, published_at'
+      `
+      id, external_id, title, description, start_date, end_date, location, organizer,
+      category, banner_url, registration_url, event_page_url, status, published_at,
+      notifications:event_notifications(id, recipient_name, domain_name, duty)
+      `
     )
     .eq('status', 'PUBLISHED')
     .order('start_date', { ascending: true });
@@ -35,7 +39,8 @@ export async function fetchAllEvents() {
       created_by, updated_by, published_at, created_at, updated_at,
       creator:profiles!events_created_by_fkey(id, full_name, role, department),
       editor:profiles!events_updated_by_fkey(id, full_name, role),
-      approvals:event_approvals(id, action, comments, created_at, reviewer:profiles!event_approvals_reviewer_id_fkey(id, full_name, role))
+      approvals:event_approvals(id, action, comments, created_at, reviewer:profiles!event_approvals_reviewer_id_fkey(id, full_name, role)),
+      notifications:event_notifications(id, recipient_name, domain_name, duty)
       `
     )
     .order('start_date', { ascending: true });
@@ -228,6 +233,52 @@ export async function rejectChangeRequest(requestId, comments) {
     p_comments: comments,
   });
   if (error) throw new Error(error.message || 'Failed to reject change request.');
+  return data;
+}
+
+/**
+ * Trigger the server-side `sync-aspire-events` Edge Function to fetch
+ * https://iitbresearchpark.com/data/events.json and upsert into Supabase.
+ */
+export async function syncAspireEventsFeed() {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    throw new Error('Your session has expired. Please sign out and sign in again.');
+  }
+
+  const { data, error } = await supabase.functions.invoke('sync-aspire-events', {
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: {},
+  });
+
+  if (error) {
+    let detailedMessage = error.message;
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const errBody = await error.context.json();
+        if (errBody?.error || errBody?.message) {
+          detailedMessage = errBody.error || errBody.message;
+        }
+      } else if (error.context && typeof error.context.text === 'function') {
+        const errText = await error.context.text();
+        if (errText) detailedMessage = errText;
+      }
+    } catch {
+      // Fallback
+    }
+    const status = error.context?.status ? ` (HTTP ${error.context.status})` : '';
+    throw new Error(`${detailedMessage}${status}`);
+  }
+
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+
   return data;
 }
 

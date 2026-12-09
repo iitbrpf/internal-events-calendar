@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   ArrowUpRight,
   CalendarDays,
   ChevronLeft,
@@ -32,6 +34,7 @@ export default function EventListPanel({
 }) {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('ALL');
+  const [sortOrder, setSortOrder] = useState('asc'); // 'asc' | 'desc'
   const [page, setPage] = useState(1);
 
   const categories = useMemo(() => {
@@ -44,7 +47,7 @@ export default function EventListPanel({
 
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return events.filter((ev) => {
+    const matched = events.filter((ev) => {
       if (activeCategory !== 'ALL') {
         const cat = (ev.category?.trim() || 'EVENT').toUpperCase();
         if (cat !== activeCategory) return false;
@@ -57,12 +60,18 @@ export default function EventListPanel({
         ev.organizer?.toLowerCase().includes(q)
       );
     });
-  }, [events, search, activeCategory]);
 
-  // Reset back to page 1 whenever filters, month, or selected date change
+    return [...matched].sort((a, b) => {
+      const timeA = new Date(a.start_date).getTime();
+      const timeB = new Date(b.start_date).getTime();
+      return sortOrder === 'asc' ? timeA - timeB : timeB - timeA;
+    });
+  }, [events, search, activeCategory, sortOrder]);
+
+  // Reset back to page 1 whenever filters, sort order, month, or selected date change
   useEffect(() => {
     setPage(1);
-  }, [year, month, selectedDateKey, showAllEvents, search, activeCategory]);
+  }, [year, month, selectedDateKey, showAllEvents, search, activeCategory, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -98,14 +107,31 @@ export default function EventListPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onViewAll}
-          className="inline-flex items-center gap-1 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-3.5 py-2 text-xs font-bold text-[#b85478] transition-all hover:border-[#dfb8c9] hover:bg-[#fce7f0] cursor-pointer"
-        >
-          <span>{selectedDateKey ? 'Clear date' : showAllEvents ? 'This month' : 'View all'}</span>
-          <ArrowUpRight className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-2">
+          {!loading && events.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+              title={sortOrder === 'asc' ? 'Sorted oldest to newest — click for newest first' : 'Sorted newest to oldest — click for oldest first'}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#e2e7f0] bg-white px-3 py-2 text-xs font-bold text-[#1b2e4b] transition-all hover:border-[#1b2e4b] hover:bg-[#f8f9fc] cursor-pointer"
+            >
+              {sortOrder === 'asc' ? (
+                <ArrowUpNarrowWide className="h-3.5 w-3.5 text-[#b85478]" />
+              ) : (
+                <ArrowDownWideNarrow className="h-3.5 w-3.5 text-[#b85478]" />
+              )}
+              <span>{sortOrder === 'asc' ? 'Date: Asc' : 'Date: Desc'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="inline-flex items-center gap-1 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-3.5 py-2 text-xs font-bold text-[#b85478] transition-all hover:border-[#dfb8c9] hover:bg-[#fce7f0] cursor-pointer"
+          >
+            <span>{selectedDateKey ? 'Clear date' : showAllEvents ? 'This month' : 'View all'}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {/* Search & Category Filter Pills */}

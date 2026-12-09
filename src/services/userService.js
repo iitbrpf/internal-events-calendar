@@ -77,3 +77,50 @@ export async function createStaffUser({ full_name, email, password, role, depart
 
   return data?.user;
 }
+
+/**
+ * Permanently deletes a Supabase Auth user + profile via the server-side
+ * Edge Function (`admin-delete-user`).
+ */
+export async function deleteStaffUser(userId) {
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.access_token) {
+    throw new Error('Your session has expired. Please sign out and sign in again.');
+  }
+
+  const { data, error } = await supabase.functions.invoke('admin-delete-user', {
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: { user_id: userId },
+  });
+
+  if (error) {
+    let detailedMessage = error.message;
+    try {
+      if (error.context && typeof error.context.json === 'function') {
+        const errBody = await error.context.json();
+        if (errBody?.error || errBody?.message) {
+          detailedMessage = errBody.error || errBody.message;
+        }
+      } else if (error.context && typeof error.context.text === 'function') {
+        const errText = await error.context.text();
+        if (errText) detailedMessage = errText;
+      }
+    } catch {
+      // Fall back to default error.message
+    }
+
+    const status = error.context?.status ? ` (HTTP ${error.context.status})` : '';
+    throw new Error(`${detailedMessage}${status}`);
+  }
+
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+
+  return data;
+}

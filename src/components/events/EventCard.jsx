@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowUpRight, Building2, Clock, Info, MapPin } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowUpRight, Building2, ChevronDown, Clock, Info, MapPin, Users } from 'lucide-react';
 import {
   formatBadgeDate,
   formatTimeInTimeZone,
@@ -19,6 +19,21 @@ export default function EventCard({
   extraActions = null,
   statusBadge = null,
 }) {
+  const [showIncluded, setShowIncluded] = useState(false);
+
+  const includedPeople = useMemo(() => {
+    const raw = event.notifications || [];
+    const seen = new Set();
+    const list = [];
+    for (const item of raw) {
+      const key = `${(item.recipient_name || '').toLowerCase()}|${(item.domain_name || '').toLowerCase()}|${(item.duty || '').toLowerCase()}`;
+      if (!item.recipient_name || seen.has(key)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+    return list;
+  }, [event.notifications]);
+
   const badge = formatBadgeDate(event);
   const startTime = formatTimeInTimeZone(event.start_date);
   const durationDays = getEventDurationDays(event);
@@ -126,6 +141,27 @@ export default function EventCard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {includedPeople.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowIncluded((v) => !v);
+                }}
+                aria-expanded={showIncluded}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  showIncluded
+                    ? 'border-[#1b2e4b] bg-[#1b2e4b] text-white'
+                    : 'border-[#e2e7f0] bg-[#f8f9fc] text-[#1b2e4b] hover:border-[#cfd7e3] hover:bg-white'
+                }`}
+              >
+                <Users className={`h-3.5 w-3.5 ${showIncluded ? 'text-[#fce7f0]' : 'text-[#b85478]'}`} />
+                <span>Included ({includedPeople.length})</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${showIncluded ? 'rotate-180' : ''}`}
+                />
+              </button>
+            )}
             {onOpenDetails && (
               <button
                 type="button"
@@ -167,6 +203,38 @@ export default function EventCard({
             {extraActions}
           </div>
         </div>
+
+        {/* Collapsible Included People / Teams Dropdown */}
+        {showIncluded && includedPeople.length > 0 && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mt-3 rounded-xl border border-[#e7ebf2] bg-[#f8f9fc] p-3"
+          >
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#8a94a6] mb-2">
+              Included People, Teams &amp; Duties
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {includedPeople.map((person) => (
+                <span
+                  key={person.id}
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[#e5e9f0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1b2e4b]"
+                >
+                  <span>{person.recipient_name}</span>
+                  {person.domain_name && (
+                    <span className="rounded bg-[#fce7f0] px-1.5 py-0.5 text-[9.5px] font-bold text-[#b85478]">
+                      {person.domain_name}
+                    </span>
+                  )}
+                  {person.duty && (
+                    <span className="rounded bg-[#f3f5fa] px-1.5 py-0.5 text-[10px] font-medium text-[#475569]">
+                      Duty: {person.duty}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </article>
   );

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarDays, Search } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, CalendarDays, Search } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import { EVENT_STATUSES } from '../../utils/permissions';
 import { formatFullDateRange, formatTimeInTimeZone } from '../../utils/dateUtils';
@@ -28,11 +28,12 @@ export default function EventsTableView({
 }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState(defaultStatusFilter);
+  const [sortOrder, setSortOrder] = useState('asc'); // 'asc' | 'desc'
   const [selectedIds, setSelectedIds] = useState(() => new Set());
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return events.filter((ev) => {
+    const matched = events.filter((ev) => {
       if (statusFilter !== 'ALL' && ev.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -43,7 +44,13 @@ export default function EventsTableView({
         ev.creator?.full_name?.toLowerCase().includes(q)
       );
     });
-  }, [events, search, statusFilter]);
+
+    return [...matched].sort((a, b) => {
+      const timeA = new Date(a.start_date).getTime();
+      const timeB = new Date(b.start_date).getTime();
+      return sortOrder === 'asc' ? timeA - timeB : timeB - timeA;
+    });
+  }, [events, search, statusFilter, sortOrder]);
 
   const selectable = Boolean(renderBulkActions);
   const selectedEvents = useMemo(
@@ -95,21 +102,37 @@ export default function EventsTableView({
           />
         </div>
 
-        {!lockStatusFilter && (
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter by status"
-            className="rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs font-semibold text-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+            title={sortOrder === 'asc' ? 'Sorted oldest to newest — click for newest first' : 'Sorted newest to oldest — click for oldest first'}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs font-semibold text-[#1b2e4b] hover:border-[#1b2e4b] hover:bg-[#f8f9fc] transition-colors cursor-pointer"
           >
-            <option value="ALL">All Statuses</option>
-            {Object.values(EVENT_STATUSES).map((st) => (
-              <option key={st} value={st}>
-                {st.replace('_', ' ')}
-              </option>
-            ))}
-          </select>
-        )}
+            {sortOrder === 'asc' ? (
+              <ArrowUpNarrowWide className="h-3.5 w-3.5 text-[#b85478]" />
+            ) : (
+              <ArrowDownWideNarrow className="h-3.5 w-3.5 text-[#b85478]" />
+            )}
+            <span>{sortOrder === 'asc' ? 'Date: Asc' : 'Date: Desc'}</span>
+          </button>
+
+          {!lockStatusFilter && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+              className="rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs font-semibold text-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none"
+            >
+              <option value="ALL">All Statuses</option>
+              {Object.values(EVENT_STATUSES).map((st) => (
+                <option key={st} value={st}>
+                  {st.replace('_', ' ')}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
       {error && (

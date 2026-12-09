@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import CalendarView from '../../components/calendar/CalendarView';
 import EventDetailModal from '../../components/events/EventDetailModal';
+import NotificationBell from '../../components/common/NotificationBell';
 import { usePublishedEvents } from '../../hooks/useEvents';
 import { useAuth } from '../../hooks/useAuth';
 import { getHomePathForProfile } from '../../utils/permissions';
@@ -59,6 +60,7 @@ export default function PublicCalendarPage() {
                 <span className="truncate text-xs font-bold text-[#1b2e4b]">
                   Welcome, {profile?.full_name}
                 </span>
+                <NotificationBell align="right" direction="down" />
                 <Link
                   to={dashboardPath}
                   className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl bg-[#1b2e4b] px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#2c4368] active:scale-[0.98]"

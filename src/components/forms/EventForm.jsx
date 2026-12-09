@@ -22,6 +22,11 @@ import {
   updateEvent,
   uploadEventBanner,
 } from '../../services/eventService';
+import {
+  fetchJobDomainsWithMembers,
+  sendDummyEventNotifications,
+} from '../../services/domainService';
+import EventNotifyPicker from './EventNotifyPicker';
 import { useAuth } from '../../hooks/useAuth';
 import { ROLES } from '../../utils/permissions';
 
@@ -38,6 +43,16 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
   const [submitError, setSubmitError] = useState(null);
   const [submitSuccess, setSubmitSuccess] = useState(null);
   const [submittingMode, setSubmittingMode] = useState(null); // 'DRAFT' | 'PENDING_APPROVAL' | 'PUBLISHED'
+  const [domains, setDomains] = useState([]);
+  const [selectedDomainIds, setSelectedDomainIds] = useState([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
+  const [dutiesByEmail, setDutiesByEmail] = useState({});
+
+  useEffect(() => {
+    fetchJobDomainsWithMembers()
+      .then(setDomains)
+      .catch(() => {});
+  }, []);
 
   const today = getTodayDateKey();
   const initialStart = event ? extractIstDateAndTime(event.start_date) : { date: today, time: '09:00' };
@@ -167,10 +182,33 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
         saved = await createEvent(payload);
       }
 
+      let notifiedCount = 0;
+      if (selectedDomainIds.length > 0 || selectedMemberIds.length > 0) {
+        try {
+          const notifRes = await sendDummyEventNotifications({
+            event: saved,
+            domains,
+            selectedDomainIds,
+            selectedMemberIds,
+            dutiesByEmail,
+            senderId: profile.id,
+          });
+          notifiedCount = notifRes.count;
+        } catch {
+          // Keep event save successful even if notification table migration is pending
+        }
+      }
+
+      const notifSuffix =
+        notifiedCount > 0
+          ? ` Dummy email notifications queued for ${notifiedCount} recipient(s).`
+          : '';
       setSubmitSuccess(
-        isEditing
-          ? `Event updated (status: ${saved.status.replace('_', ' ')}).`
-          : `Event saved (status: ${saved.status.replace('_', ' ')}).`
+        `${
+          isEditing
+            ? `Event updated (status: ${saved.status.replace('_', ' ')}).`
+            : `Event saved (status: ${saved.status.replace('_', ' ')}).`
+        }${notifSuffix}`
       );
       onSuccess?.(saved);
     } catch (err) {
@@ -470,6 +508,17 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
             </div>
           )}
         </div>
+
+        {/* Notify Teams / Individuals & Assign Duties */}
+        <EventNotifyPicker
+          domains={domains}
+          selectedDomainIds={selectedDomainIds}
+          selectedMemberIds={selectedMemberIds}
+          dutiesByEmail={dutiesByEmail}
+          onChangeDomains={setSelectedDomainIds}
+          onChangeMembers={setSelectedMemberIds}
+          onChangeDuties={setDutiesByEmail}
+        />
 
         {/* Form Actions */}
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#eef1f6] pt-5">

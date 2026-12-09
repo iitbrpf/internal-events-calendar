@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { ExternalLink, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { ROLE_LABELS } from '../../utils/permissions';
+import NotificationBell from '../common/NotificationBell';
 
 function getInitials(name = '') {
   return name
@@ -149,27 +150,35 @@ export default function DashboardLayout({ title, subtitle, navItems = [], childr
             <Menu className="h-4 w-4" />
           </button>
           <span className="text-sm font-extrabold text-[#1b2e4b]">{displayRole}</span>
-          <button
-            type="button"
-            onClick={handleLogout}
-            aria-label="Logout"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-700"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <NotificationBell align="right" direction="down" />
+            <button
+              type="button"
+              onClick={handleLogout}
+              aria-label="Logout"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-700"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 max-w-7xl w-full mx-auto">
           {(title || subtitle) && (
-            <div className="mb-6">
-              {title && (
-                <h1 className="text-2xl font-extrabold tracking-tight text-[#1b2e4b]">
-                  {title}
-                </h1>
-              )}
-              {subtitle && (
-                <p className="mt-1 text-sm text-[#5f6c80]">{subtitle}</p>
-              )}
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                {title && (
+                  <h1 className="text-2xl font-extrabold tracking-tight text-[#1b2e4b]">
+                    {title}
+                  </h1>
+                )}
+                {subtitle && (
+                  <p className="mt-1 text-sm text-[#5f6c80]">{subtitle}</p>
+                )}
+              </div>
+              <div className="hidden lg:block shrink-0">
+                <NotificationBell align="right" direction="down" />
+              </div>
             </div>
           )}
           {children}

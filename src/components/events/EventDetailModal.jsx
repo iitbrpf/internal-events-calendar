@@ -203,6 +203,42 @@ export default function EventDetailModal({ event, onClose }) {
             </div>
           )}
 
+          {/* Included People, Teams & Duties */}
+          {Array.isArray(event.notifications) && event.notifications.length > 0 && (
+            <div className="mt-5">
+              <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-[#8a94a6]">
+                Included People, Teams &amp; Duties
+              </h3>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {Array.from(
+                  new Map(
+                    event.notifications.map((n) => [
+                      `${n.recipient_name}|${n.domain_name || ''}|${n.duty || ''}`,
+                      n,
+                    ])
+                  ).values()
+                ).map((person) => (
+                  <span
+                    key={person.id}
+                    className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-[#e5e9f0] bg-[#f8f9fc] px-3 py-1.5 text-xs font-semibold text-[#1b2e4b]"
+                  >
+                    <span>{person.recipient_name}</span>
+                    {person.domain_name && (
+                      <span className="rounded bg-[#fce7f0] px-1.5 py-0.5 text-[10px] font-bold text-[#b85478]">
+                        {person.domain_name}
+                      </span>
+                    )}
+                    {person.duty && (
+                      <span className="rounded bg-white border border-[#e5e9f0] px-2 py-0.5 text-[10.5px] font-medium text-[#475569]">
+                        Duty: {person.duty}
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Add to Outlook Calendar & Share Strip */}
           <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[#eef1f6] pt-5">
             <a

@@ -1,0 +1,235 @@
+import { supabase } from './supabase';
+import { formatFullDateRange, formatTimeInTimeZone } from '../utils/dateUtils';
+
+export async function fetchJobDomainsWithMembers() {
+  const { data, error } = await supabase
+    .from('job_domains')
+    .select(
+      `
+      id, name, description, created_at,
+      members:domain_members(id, domain_id, full_name, email, designation, created_at)
+      `
+    )
+    .order('name', { ascending: true });
+
+  if (error) {
+    throw new Error(error.message || 'Failed to load job domains.');
+  }
+
+  return (data ?? []).map((d) => ({
+    ...d,
+    members: (d.members ?? []).sort((a, b) => a.full_name.localeCompare(b.full_name)),
+  }));
+}
+
+export async function createJobDomain({ name, description }) {
+  const { data, error } = await supabase
+    .from('job_domains')
+    .insert({
+      name: name.trim(),
+      description: description?.trim() || null,
+    })
+    .select('id, name, description, created_at')
+    .single();
+
+  if (error) {
+    throw new Error(error.message || 'Failed to create job domain.');
+  }
+
+  return { ...data, members: [] };
+}
+
+export async function deleteJobDomain(domainId) {
+  const { error } = await supabase.from('job_domains').delete().eq('id', domainId);
+  if (error) {
+    throw new Error(error.message || 'Failed to delete job domain.');
+  }
+}
+
+export async function addDomainMember({ domain_id, full_name, email, designation }) {
+  const { data, error } = await supabase
+    .from('domain_members')
+    .insert({
+      domain_id,
+      full_name: full_name.trim(),
+      email: email.trim().toLowerCase(),
+      designation: designation?.trim() || null,
+    })
+    .select('id, domain_id, full_name, email, designation, created_at')
+    .single();
+
+  if (error) {
+    throw new Error(error.message || 'Failed to add member to job domain.');
+  }
+
+  return data;
+}
+
+export async function removeDomainMember(memberId) {
+  const { error } = await supabase.from('domain_members').delete().eq('id', memberId);
+  if (error) {
+    throw new Error(error.message || 'Failed to remove member.');
+  }
+}
+
+/**
+ * Resolve unique recipient list from selected whole domains + individual members.
+ */
+export function resolveNotificationRecipients({
+  domains = [],
+  selectedDomainIds = [],
+  selectedMemberIds = [],
+}) {
+  const domainSet = new Set(selectedDomainIds);
+  const memberSet = new Set(selectedMemberIds);
+  const byEmail = new Map();
+
+  for (const domain of domains) {
+    const wholeDomainSelected = domainSet.has(domain.id);
+    for (const member of domain.members || []) {
+      if (wholeDomainSelected || memberSet.has(member.id)) {
+        const emailKey = member.email.toLowerCase();
+        if (!byEmail.has(emailKey)) {
+          byEmail.set(emailKey, {
+            full_name: member.full_name,
+            email: member.email,
+            domain_name: wholeDomainSelected ? `${domain.name} (Team)` : domain.name,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(byEmail.values());
+}
+
+/**
+ * Dummy / Simulated email notification dispatcher.
+ * Records every recipient notification in public.event_notifications with status='SIMULATED_SENT'.
+ * Ready to swap in Resend / SMTP / Microsoft Graph later without changing any UI code.
+ */
+export async function sendDummyEventNotifications({
+  event,
+  domains = [],
+  selectedDomainIds = [],
+  selectedMemberIds = [],
+  dutiesByEmail = {},
+  senderId,
+}) {
+  const recipients = resolveNotificationRecipients({
+    domains,
+    selectedDomainIds,
+    selectedMemberIds,
+  });
+
+  if (recipients.length === 0 || !event?.id) {
+    return { count: 0, recipients: [] };
+  }
+
+  const dateRange = formatFullDateRange(event);
+  const startTime = formatTimeInTimeZone(event.start_date);
+
+  const rows = recipients.map((r) => {
+    const emailKey = r.email.toLowerCase();
+    const dutyText = (dutiesByEmail[emailKey] || '').trim() || null;
+    const subject = dutyText
+      ? `[ASPIRE Duty Assigned] ${event.title}`
+      : `[ASPIRE Event] ${event.title}`;
+    const message = dutyText
+      ? `You have been assigned the responsibility "${dutyText}" for "${event.title}" on ${dateRange} at ${startTime}${
+          event.location ? ` (${event.location})` : ''
+        }.`
+      : `You have been included in "${event.title}" on ${dateRange} at ${startTime}${
+          event.location ? ` (${event.location})` : ''
+        }.`;
+
+    return {
+      event_id: event.id,
+      recipient_name: r.full_name,
+      recipient_email: r.email,
+      domain_name: r.domain_name,
+      duty: dutyText,
+      subject,
+      message,
+      status: 'SIMULATED_SENT',
+      is_read: false,
+      sent_by: senderId,
+    };
+  });
+
+  const { error } = await supabase.from('event_notifications').insert(rows);
+  if (error) {
+    throw new Error(error.message || 'Failed to log dummy email notifications.');
+  }
+
+  return { count: rows.length, recipients };
+}
+
+export async function fetchEventNotifications(limit = 50) {
+  const { data, error } = await supabase
+    .from('event_notifications')
+    .select(
+      `
+      id, recipient_name, recipient_email, domain_name, duty, subject, message, status, is_read, created_at,
+      event:events!event_notifications_event_id_fkey(id, title),
+      sender:profiles!event_notifications_sent_by_fkey(id, full_name)
+      `
+    )
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    throw new Error(error.message || 'Failed to load email notification logs.');
+  }
+
+  return data ?? [];
+}
+
+/**
+ * Fetch notifications & duty assignments for the currently logged-in user (by email).
+ */
+export async function fetchMyNotifications(userEmail, limit = 30) {
+  if (!userEmail) return [];
+  const { data, error } = await supabase
+    .from('event_notifications')
+    .select(
+      `
+      id, recipient_name, recipient_email, domain_name, duty, subject, message, status, is_read, created_at,
+      event:events!event_notifications_event_id_fkey(id, title, start_date, end_date, location),
+      sender:profiles!event_notifications_sent_by_fkey(id, full_name)
+      `
+    )
+    .ilike('recipient_email', userEmail.trim())
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    throw new Error(error.message || 'Failed to load your notifications.');
+  }
+
+  return data ?? [];
+}
+
+export async function markNotificationRead(notificationId) {
+  const { error } = await supabase
+    .from('event_notifications')
+    .update({ is_read: true })
+    .eq('id', notificationId);
+
+  if (error) {
+    throw new Error(error.message || 'Failed to mark notification as read.');
+  }
+}
+
+export async function markAllNotificationsRead(userEmail) {
+  if (!userEmail) return;
+  const { error } = await supabase
+    .from('event_notifications')
+    .update({ is_read: true })
+    .ilike('recipient_email', userEmail.trim())
+    .eq('is_read', false);
+
+  if (error) {
+    throw new Error(error.message || 'Failed to mark all notifications as read.');
+  }
+}

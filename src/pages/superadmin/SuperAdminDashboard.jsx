@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import {
+  Briefcase,
   Calendar,
   CalendarClock,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   List,
   Pencil,
   PlusCircle,
+  RefreshCw,
   Send,
   Settings,
   Shield,
@@ -33,6 +35,7 @@ import EditEventRoute from '../../components/events/EditEventRoute';
 import ApprovalReviewModal from '../../components/events/ApprovalReviewModal';
 import ChangeRequestsPanel from '../../components/events/ChangeRequestsPanel';
 import UserManagementView from './UserManagementView';
+import DomainsManagementView from './DomainsManagementView';
 import AuditLogsView from './AuditLogsView';
 import SettingsView from './SettingsView';
 import { useChangeRequests, useStaffEvents } from '../../hooks/useEvents';
@@ -41,6 +44,7 @@ import {
   deleteEvent,
   publishEvent,
   submitEventForApproval,
+  syncAspireEventsFeed,
 } from '../../services/eventService';
 import { formatFullDateRange, getDateKeyInTimeZone, getTodayDateKey } from '../../utils/dateUtils';
 
@@ -53,11 +57,12 @@ const NAV_ITEMS = [
   { to: '/admin/excel-import', label: 'Excel Import', icon: Upload },
   { to: '/admin/excel-export', label: 'Excel Export', icon: FileSpreadsheet },
   { to: '/admin/users', label: 'User Management', icon: Users },
+  { to: '/admin/domains', label: 'Teams & Domains', icon: Briefcase },
   { to: '/admin/audit-logs', label: 'Audit Logs', icon: Shield },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
-function SuperAdminOverview({ events, loading }) {
+function SuperAdminOverview({ events, loading, syncing, syncNotice, syncError, onSyncFeed }) {
   const todayKey = getTodayDateKey();
 
   const stats = useMemo(() => {
@@ -86,14 +91,36 @@ function SuperAdminOverview({ events, loading }) {
             Super Admin Dashboard
           </h1>
         </div>
-        <Link
-          to="/admin/add-event"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2c4368] transition-colors"
-        >
-          <PlusCircle className="h-4 w-4" />
-          <span>Quick Add Event</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={onSyncFeed}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-4 py-2.5 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] disabled:opacity-60 transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+            <span>{syncing ? 'Syncing Website...' : 'Sync Website Events'}</span>
+          </button>
+          <Link
+            to="/admin/add-event"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2c4368] transition-colors"
+          >
+            <PlusCircle className="h-4 w-4" />
+            <span>Quick Add Event</span>
+          </Link>
+        </div>
       </div>
+
+      {syncNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          {syncNotice}
+        </div>
+      )}
+      {syncError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+          {syncError}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard label="Total Events" value={loading ? '—' : stats.total} icon={List} accent="navy" />
@@ -159,6 +186,25 @@ export default function SuperAdminDashboard() {
   const [reviewEvent, setReviewEvent] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState(null);
+
+  const handleSyncFeed = async () => {
+    setActionError(null);
+    setSyncNotice(null);
+    setSyncing(true);
+    try {
+      const res = await syncAspireEventsFeed();
+      await refetch();
+      setSyncNotice(
+        `Synced ${res?.synced ?? 0} events from iitbresearchpark.com/data/events.json.`
+      );
+    } catch (err) {
+      setActionError(err.message || 'Website sync failed.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleBulkApprove = async (selectedEvents, clearSelection) => {
     const eligible = selectedEvents.filter((e) => e.status === 'PENDING_APPROVAL');
@@ -254,7 +300,19 @@ export default function SuperAdminDashboard() {
   return (
     <DashboardLayout navItems={NAV_ITEMS}>
       <Routes>
-        <Route index element={<SuperAdminOverview events={events} loading={loading} />} />
+        <Route
+          index
+          element={
+            <SuperAdminOverview
+              events={events}
+              loading={loading}
+              syncing={syncing}
+              syncNotice={syncNotice}
+              syncError={actionError}
+              onSyncFeed={handleSyncFeed}
+            />
+          }
+        />
         <Route
           path="calendar"
           element={
@@ -271,13 +329,24 @@ export default function SuperAdminDashboard() {
               loading={loading}
               error={actionError || error}
               headerAction={
-                <Link
-                  to="/admin/add-event"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2c4368]"
-                >
-                  <PlusCircle className="h-3.5 w-3.5" />
-                  <span>Add Event</span>
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={handleSyncFeed}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-3.5 py-2 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] disabled:opacity-60 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                    <span>{syncing ? 'Syncing...' : 'Sync Website'}</span>
+                  </button>
+                  <Link
+                    to="/admin/add-event"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2c4368]"
+                  >
+                    <PlusCircle className="h-3.5 w-3.5" />
+                    <span>Add Event</span>
+                  </Link>
+                </div>
               }
               renderBulkActions={(selected, clearSelection) => {
                 const approvable = selected.filter((e) => e.status === 'PENDING_APPROVAL').length;
@@ -404,6 +473,7 @@ export default function SuperAdminDashboard() {
           element={<ExcelExportPanel events={events} title="Export All Institutional Events" />}
         />
         <Route path="users" element={<UserManagementView />} />
+        <Route path="domains" element={<DomainsManagementView />} />
         <Route path="audit-logs" element={<AuditLogsView />} />
         <Route path="settings" element={<SettingsView />} />
       </Routes>

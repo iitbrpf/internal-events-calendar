@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,10 +11,16 @@ import {
 } from 'lucide-react';
 import CalendarView from '../../components/calendar/CalendarView';
 import EventDetailModal from '../../components/events/EventDetailModal';
+import EventNotifyPicker from '../../components/forms/EventNotifyPicker';
+import NotificationBell from '../../components/common/NotificationBell';
 import { useChangeRequests, useStaffEvents } from '../../hooks/useEvents';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
 import { createEvent, proposeEventChange } from '../../services/eventService';
+import {
+  fetchJobDomainsWithMembers,
+  sendDummyEventNotifications,
+} from '../../services/domainService';
 import {
   combineIstDateTimeToIso,
   extractIstDateAndTime,
@@ -33,11 +39,15 @@ function formatShortTime(iso) {
   }).format(new Date(iso));
 }
 
-function QuickEditModal({ event, pendingForEvent = [], userId, onClose, onSaved }) {
+function QuickEditModal({ event, pendingForEvent = [], domains = [], userId, onClose, onSaved }) {
   const isEditing = Boolean(event?.id);
   const today = getTodayDateKey();
   const initialStart = event ? extractIstDateAndTime(event.start_date) : { date: today, time: '09:00' };
   const initialEnd = event ? extractIstDateAndTime(event.end_date) : { date: today, time: '17:00' };
+
+  const [selectedDomainIds, setSelectedDomainIds] = useState([]);
+  const [selectedMemberIds, setSelectedMemberIds] = useState([]);
+  const [dutiesByEmail, setDutiesByEmail] = useState({});
 
   const [form, setForm] = useState({
     title: event?.title || '',
@@ -91,19 +101,35 @@ function QuickEditModal({ event, pendingForEvent = [], userId, onClose, onSaved 
         registration_url: form.registration_url.trim() || null,
       };
 
+      let targetEvent = event;
       if (isEditing) {
-        // Submit an immutable change request so the live event stays PUBLISHED
-        // and Marketing can see every sequential edit (e.g. PIC vs CEO) cleanly.
         await proposeEventChange(event.id, payload, form.change_note);
       } else {
-        await createEvent({
+        targetEvent = await createEvent({
           ...payload,
           status: 'PENDING_APPROVAL',
           created_by: userId,
         });
       }
 
-      await onSaved(isEditing);
+      let notifiedCount = 0;
+      if (targetEvent?.id && (selectedDomainIds.length > 0 || selectedMemberIds.length > 0)) {
+        try {
+          const notifRes = await sendDummyEventNotifications({
+            event: { ...targetEvent, ...payload },
+            domains,
+            selectedDomainIds,
+            selectedMemberIds,
+            dutiesByEmail,
+            senderId: userId,
+          });
+          notifiedCount = notifRes.count;
+        } catch {
+          // Non-blocking if migration pending
+        }
+      }
+
+      await onSaved(isEditing, notifiedCount);
       onClose();
     } catch (err) {
       setError(err.message || 'Could not save event.');
@@ -329,6 +355,16 @@ function QuickEditModal({ event, pendingForEvent = [], userId, onClose, onSaved 
             </div>
           )}
 
+          <EventNotifyPicker
+            domains={domains}
+            selectedDomainIds={selectedDomainIds}
+            selectedMemberIds={selectedMemberIds}
+            dutiesByEmail={dutiesByEmail}
+            onChangeDomains={setSelectedDomainIds}
+            onChangeMembers={setSelectedMemberIds}
+            onChangeDuties={setDutiesByEmail}
+          />
+
           <div className="flex items-center justify-end gap-2.5 border-t border-[#eef1f6] pt-4">
             <button
               type="button"
@@ -361,6 +397,13 @@ export default function DirectCalendarEditorPage() {
   const [editingEvent, setEditingEvent] = useState(null);
   const [detailEvent, setDetailEvent] = useState(null);
   const [savedNotice, setSavedNotice] = useState(null);
+  const [domains, setDomains] = useState([]);
+
+  useEffect(() => {
+    fetchJobDomainsWithMembers()
+      .then(setDomains)
+      .catch(() => {});
+  }, []);
 
   const pendingByEventId = useMemo(() => {
     const map = new Map();
@@ -378,12 +421,16 @@ export default function DirectCalendarEditorPage() {
     navigate('/login', { replace: true });
   };
 
-  const handleSaved = async (wasEdit) => {
+  const handleSaved = async (wasEdit, notifiedCount = 0) => {
     await Promise.all([refetch(), refetchRequests()]);
+    const notifMsg =
+      notifiedCount > 0 ? ` Dummy email sent to ${notifiedCount} recipient(s).` : '';
     setSavedNotice(
-      wasEdit
-        ? 'Change request submitted! The live event stays visible while Marketing reviews your update.'
-        : 'New event saved and sent to the Marketing team for approval and publishing.'
+      `${
+        wasEdit
+          ? 'Change request submitted! The live event stays visible while Marketing reviews your update.'
+          : 'New event saved and sent to the Marketing team for approval and publishing.'
+      }${notifMsg}`
     );
     setTimeout(() => setSavedNotice(null), 5000);
   };
@@ -406,6 +453,7 @@ export default function DirectCalendarEditorPage() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <NotificationBell align="right" direction="down" />
             {perms.canCreateEvent && (
               <button
                 type="button"
@@ -500,6 +548,7 @@ export default function DirectCalendarEditorPage() {
         <QuickEditModal
           event={editingEvent.id ? editingEvent : null}
           pendingForEvent={editingEvent.id ? pendingByEventId.get(editingEvent.id) || [] : []}
+          domains={domains}
           userId={profile?.id}
           onClose={() => setEditingEvent(null)}
           onSaved={handleSaved}
