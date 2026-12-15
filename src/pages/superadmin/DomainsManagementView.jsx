@@ -363,16 +363,17 @@ export default function DomainsManagementView() {
         </div>
       </div>
 
-      {/* Dummy Email Notification Log */}
+      {/* Email Notification Log */}
       <div className="institutional-card p-6">
         <div className="flex items-center gap-2 mb-4">
           <Bell className="h-4 w-4 text-[#b85478]" />
           <div>
             <h3 className="text-base font-bold text-[#1b2e4b]">
-              Simulated Email Notifications Log
+              Email &amp; Duty Notifications Log
             </h3>
             <p className="text-xs text-[#64748b]">
-              Dummy email dispatch log — shows everyone notified when events are created or updated.
+              Tracks every Outlook / Microsoft 365 email and duty assignment sent when events are
+              created or updated.
             </p>
           </div>
         </div>
@@ -421,7 +422,15 @@ export default function DomainsManagementView() {
                       {n.event?.title || n.subject}
                     </td>
                     <td className="py-2.5 pl-4">
-                      <span className="inline-flex rounded-full bg-sky-50 border border-sky-200 px-2.5 py-0.5 text-[10.5px] font-bold text-sky-700">
+                      <span
+                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${
+                          n.status === 'SENT'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : n.status === 'FAILED'
+                              ? 'bg-rose-50 border-rose-200 text-rose-700'
+                              : 'bg-sky-50 border-sky-200 text-sky-700'
+                        }`}
+                      >
                         {n.status}
                       </span>
                     </td>

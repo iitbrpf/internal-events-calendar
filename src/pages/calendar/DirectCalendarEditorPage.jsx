@@ -424,7 +424,7 @@ export default function DirectCalendarEditorPage() {
   const handleSaved = async (wasEdit, notifiedCount = 0) => {
     await Promise.all([refetch(), refetchRequests()]);
     const notifMsg =
-      notifiedCount > 0 ? ` Dummy email sent to ${notifiedCount} recipient(s).` : '';
+      notifiedCount > 0 ? ` Notification sent to ${notifiedCount} recipient(s).` : '';
     setSavedNotice(
       `${
         wasEdit

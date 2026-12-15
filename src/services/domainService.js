@@ -104,9 +104,10 @@ export function resolveNotificationRecipients({
 }
 
 /**
- * Dummy / Simulated email notification dispatcher.
- * Records every recipient notification in public.event_notifications with status='SIMULATED_SENT'.
- * Ready to swap in Resend / SMTP / Microsoft Graph later without changing any UI code.
+ * Sends event & duty assignment email notifications via the server-side
+ * `send-event-notifications` Edge Function (Microsoft 365 / Graph API).
+ * Gracefully falls back to logging SIMULATED_SENT if the Edge Function is not
+ * yet deployed so event saving is never blocked.
  */
 export async function sendDummyEventNotifications({
   event,
@@ -123,20 +124,65 @@ export async function sendDummyEventNotifications({
   });
 
   if (recipients.length === 0 || !event?.id) {
-    return { count: 0, recipients: [] };
+    return { count: 0, sent: 0, simulated: 0, failed: 0, mode: 'NONE', recipients: [] };
   }
 
   const dateRange = formatFullDateRange(event);
   const startTime = formatTimeInTimeZone(event.start_date);
 
-  const rows = recipients.map((r) => {
-    const emailKey = r.email.toLowerCase();
-    const dutyText = (dutiesByEmail[emailKey] || '').trim() || null;
-    const subject = dutyText
+  const enrichedRecipients = recipients.map((r) => ({
+    ...r,
+    duty: (dutiesByEmail[r.email.toLowerCase()] || '').trim() || null,
+  }));
+
+  // 1. Try server-side Edge Function (Microsoft 365 / Outlook Graph API)
+  try {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (session?.access_token) {
+      const { data, error } = await supabase.functions.invoke('send-event-notifications', {
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: {
+          event: {
+            id: event.id,
+            title: event.title,
+            description: event.description || null,
+            location: event.location || null,
+            event_page_url: event.event_page_url || null,
+            registration_url: event.registration_url || null,
+          },
+          dateRange,
+          startTime,
+          recipients: enrichedRecipients,
+        },
+      });
+
+      if (!error && data && !data.error) {
+        return {
+          count: data.count ?? enrichedRecipients.length,
+          sent: data.sent ?? 0,
+          simulated: data.simulated ?? 0,
+          failed: data.failed ?? 0,
+          mode: data.mode || 'GRAPH_SENT',
+          recipients: enrichedRecipients,
+        };
+      }
+    }
+  } catch {
+    // Edge Function not yet deployed; fall through to local simulated log
+  }
+
+  // 2. Fallback: log as SIMULATED_SENT directly in public.event_notifications
+  const rows = enrichedRecipients.map((r) => {
+    const subject = r.duty
       ? `[ASPIRE Duty Assigned] ${event.title}`
       : `[ASPIRE Event] ${event.title}`;
-    const message = dutyText
-      ? `You have been assigned the responsibility "${dutyText}" for "${event.title}" on ${dateRange} at ${startTime}${
+    const message = r.duty
+      ? `You have been assigned the responsibility "${r.duty}" for "${event.title}" on ${dateRange} at ${startTime}${
           event.location ? ` (${event.location})` : ''
         }.`
       : `You have been included in "${event.title}" on ${dateRange} at ${startTime}${
@@ -148,7 +194,7 @@ export async function sendDummyEventNotifications({
       recipient_name: r.full_name,
       recipient_email: r.email,
       domain_name: r.domain_name,
-      duty: dutyText,
+      duty: r.duty,
       subject,
       message,
       status: 'SIMULATED_SENT',
@@ -159,10 +205,17 @@ export async function sendDummyEventNotifications({
 
   const { error } = await supabase.from('event_notifications').insert(rows);
   if (error) {
-    throw new Error(error.message || 'Failed to log dummy email notifications.');
+    throw new Error(error.message || 'Failed to log email notifications.');
   }
 
-  return { count: rows.length, recipients };
+  return {
+    count: rows.length,
+    sent: 0,
+    simulated: rows.length,
+    failed: 0,
+    mode: 'SIMULATED',
+    recipients: enrichedRecipients,
+  };
 }
 
 export async function fetchEventNotifications(limit = 50) {

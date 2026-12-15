@@ -182,7 +182,7 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
         saved = await createEvent(payload);
       }
 
-      let notifiedCount = 0;
+      let notifSuffix = '';
       if (selectedDomainIds.length > 0 || selectedMemberIds.length > 0) {
         try {
           const notifRes = await sendDummyEventNotifications({
@@ -193,16 +193,15 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
             dutiesByEmail,
             senderId: profile.id,
           });
-          notifiedCount = notifRes.count;
+          if (notifRes.sent > 0) {
+            notifSuffix = ` Outlook email sent to ${notifRes.sent} recipient(s).`;
+          } else if (notifRes.count > 0) {
+            notifSuffix = ` Notifications logged for ${notifRes.count} recipient(s).`;
+          }
         } catch {
-          // Keep event save successful even if notification table migration is pending
+          // Keep event save successful even if notification dispatch fails
         }
       }
-
-      const notifSuffix =
-        notifiedCount > 0
-          ? ` Dummy email notifications queued for ${notifiedCount} recipient(s).`
-          : '';
       setSubmitSuccess(
         `${
           isEditing
