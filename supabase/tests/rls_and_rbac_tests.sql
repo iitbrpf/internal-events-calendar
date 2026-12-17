@@ -224,6 +224,28 @@ BEGIN
   ASSERT v_status = 'PENDING_APPROVAL', 'FAIL: Significant edit to PUBLISHED event must revert status to PENDING_APPROVAL.';
 
   -- --------------------------------------------------------------------------
+  -- TEST 6b: (0014) Publishers put events live directly; others cannot
+  -- --------------------------------------------------------------------------
+  v_failed := FALSE;
+  BEGIN
+    PERFORM public.save_and_publish_event('{"title":"Hijack"}'::jsonb, v_mkt_event_id);
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := TRUE;
+  END;
+  ASSERT v_failed, 'FAIL: A user without the publish privilege must not publish directly.';
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_mkt1_id, 'role', 'authenticated')::text, true);
+  PERFORM public.save_and_publish_event('{"title":"Summit Live"}'::jsonb, v_mkt_event_id);
+  SELECT COUNT(*) INTO v_count FROM public.events
+  WHERE id = v_mkt_event_id AND status = 'PUBLISHED' AND title = 'Summit Live' AND location = 'New Venue';
+  ASSERT v_count = 1, 'FAIL: A publisher edit must go live and keep the fields it did not send.';
+
+  SELECT status INTO v_status FROM public.save_and_publish_event(
+    '{"title":"Direct Event","start_date":"2026-12-20T09:00:00+05:30","end_date":"2026-12-20T17:00:00+05:30"}'::jsonb
+  );
+  ASSERT v_status = 'PUBLISHED', 'FAIL: A publisher must be able to create a live event directly.';
+
+  -- --------------------------------------------------------------------------
   -- TEST 7: Deactivated user is blocked from reading events
   -- --------------------------------------------------------------------------
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_inactive_id, 'role', 'authenticated')::text, true);

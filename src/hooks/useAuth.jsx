@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase';
-import { fetchUserProfile, signInWithEmail, signOut as authSignOut } from '../services/authService';
+import {
+  fetchUserProfile,
+  recordMicrosoftLogin,
+  signInWithEmail,
+  signOut as authSignOut,
+} from '../services/authService';
 
 const AuthContext = createContext(null);
 
@@ -46,6 +51,7 @@ export function AuthProvider({ children }) {
       setSession(nextSession);
       setProfile(userProfile);
       setAuthNotice(null);
+      recordMicrosoftLogin();
       setLoading(false);
       return userProfile;
     } catch {

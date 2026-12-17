@@ -48,7 +48,7 @@ function formatTimestamp(iso) {
   }).format(new Date(iso));
 }
 
-function computeFieldDiffs(previousValues = {}, proposedValues = {}) {
+export function computeFieldDiffs(previousValues = {}, proposedValues = {}) {
   const diffs = [];
   for (const field of DIFF_FIELDS) {
     const prevRaw = previousValues?.[field.key] ?? '';

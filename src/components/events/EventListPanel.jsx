@@ -208,7 +208,7 @@ export default function EventListPanel({
         ) : error ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <p className="text-sm font-bold text-[#b91c1c]">
-              Unable to load events from Supabase
+              Unable to load events
             </p>
             <p className="mt-1 max-w-sm text-xs text-[#64748b]">{error}</p>
             {onRetry && (

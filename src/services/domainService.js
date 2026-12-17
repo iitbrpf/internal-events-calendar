@@ -27,6 +27,23 @@ export async function fetchJobDomainsWithMembers() {
   }));
 }
 
+/**
+ * Everyone who can be given a duty: the Teams & Domains directory plus any active
+ * staff account that is not listed there.
+ */
+export async function fetchDutyDirectory() {
+  const [domains, staff] = await Promise.all([
+    fetchJobDomainsWithMembers(),
+    supabase.from('profiles').select('id, full_name, email, department').eq('is_active', true),
+  ]);
+  if (staff.error) throw new Error(staff.error.message || 'Failed to load staff.');
+
+  const listed = new Set(domains.flatMap((d) => d.members.map((m) => m.email.toLowerCase())));
+  const others = (staff.data ?? []).filter((p) => p.email && !listed.has(p.email.toLowerCase()));
+  if (others.length === 0) return domains;
+  return [...domains, { id: 'other-staff', name: 'Other staff', members: others }];
+}
+
 export async function createJobDomain({ name, description }) {
   const { data, error } = await supabase
     .from('job_domains')
@@ -98,7 +115,9 @@ export function resolveNotificationRecipients({
           byEmail.set(emailKey, {
             full_name: member.full_name,
             email: member.email,
-            domain_name: wholeDomainSelected ? `${domain.name} (Team)` : domain.name,
+            domain_name: wholeDomainSelected
+              ? `${domain.name} (Team)`
+              : member.department || domain.name,
           });
         }
       }

@@ -7,8 +7,8 @@ A clean, secure, role-based Event Calendar Management Web Application built with
 - **Public Calendar (`/`)**: Institutional two-column layout with Monday-to-Sunday calendar, multi-day event span highlighting, date filtering, `Asia/Kolkata` timezone formatting, and dynamic Supabase data (`PUBLISHED` events only).
 - **Roles & Per-User Privileges Enforced by PostgreSQL RLS & `SECURITY DEFINER` RPCs**:
   - `SUPER_ADMIN` — Full event management, bulk approve/publish, Excel import/export, user management, audit logs, settings.
-  - `CEO` and `HEAD_OF_OFFICE` / PIC — Add events and propose edits directly on the calendar. Everything goes to Marketing for approval; published events stay live meanwhile. Cannot delete, approve, or publish.
-  - `MARKETING` — Create/edit own team's events, approve/reject (mandatory comment) and publish all submissions and change requests, Excel import/export. Cannot edit other teams' events directly or delete.
+  - Everyone else gets one page, the **Event Calendar**. What they see on it depends on their privileges: a pen icon (Edit Events), **Create event** with duties (Create Events), and **Approvals** (Approve only). Anyone with **Publish** skips approval: their events and edits go live at once, and waiting events from others show a Publish button. For everyone else, new events and edits wait, and published events stay live meanwhile.
+  - Anyone given Manage Users or View Audit Logs also gets the admin dashboard, limited to what they may use.
   - Custom roles — Any role name, with privileges ticked per user in User Management.
 - **Workspace addresses**: each user works at `/<department>/<user-id>` (e.g. `/finance/<user-id>`), or `/staff/<user-id>` with no department set. The address never grants access; older addresses such as `/admin` redirect.
 - **Approval Workflow**: `DRAFT → PENDING_APPROVAL → APPROVED → PUBLISHED` (with a `REJECTED → DRAFT` revision loop). CEO/PIC edits are queued as change requests; a direct Marketing edit to a published event returns it to `PENDING_APPROVAL`.

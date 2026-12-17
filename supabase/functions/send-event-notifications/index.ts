@@ -319,10 +319,11 @@ Deno.serve(async (req: Request) => {
     if (
       callerProfile.role !== 'SUPER_ADMIN' &&
       !callerPermissions.can_create_events &&
-      !callerPermissions.can_edit_events
+      !callerPermissions.can_edit_events &&
+      !callerPermissions.can_publish_events
     ) {
       return jsonResponse(
-        { error: 'Forbidden: create or edit event privilege required to send notifications.' },
+        { error: 'Forbidden: create, edit or publish event privilege required to send notifications.' },
         403
       );
     }
@@ -360,8 +361,17 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: directoryError.message }, 500);
     }
 
+    const { data: staff, error: staffError } = await adminClient
+      .from('profiles')
+      .select('full_name, email')
+      .eq('is_active', true);
+
+    if (staffError) {
+      return jsonResponse({ error: staffError.message }, 500);
+    }
+
     const nameByEmail = new Map<string, string>(
-      (directory ?? []).map((m) => [String(m.email).trim().toLowerCase(), String(m.full_name)])
+      [...(staff ?? []), ...(directory ?? [])].map((m) => [String(m.email).trim().toLowerCase(), String(m.full_name)])
     );
     const seenEmails = new Set<string>();
     const recipients = requested.filter((r) => {

@@ -22,21 +22,14 @@ export const SUGGESTED_DEPARTMENTS = [
   'Operations',
 ];
 
-/** Dashboard types. The values are also the older, still accepted, addresses. */
-export const DASHBOARDS = Object.freeze({
-  ADMIN: 'admin',
-  CEO: 'ceo',
-  HEAD_OF_OFFICE: 'head-of-office',
-  MARKETING: 'marketing',
-  CALENDAR_EDITOR: 'calendar-editor',
-});
-
-const ROLE_DASHBOARD = Object.freeze({
-  SUPER_ADMIN: DASHBOARDS.ADMIN,
-  CEO: DASHBOARDS.CEO,
-  HEAD_OF_OFFICE: DASHBOARDS.HEAD_OF_OFFICE,
-  MARKETING: DASHBOARDS.MARKETING,
-});
+/** First part of addresses used by earlier versions; they redirect to the new ones. */
+export const OLD_ADDRESSES = Object.freeze([
+  'admin',
+  'ceo',
+  'head-of-office',
+  'marketing',
+  'calendar-editor',
+]);
 
 export const SUGGESTED_ROLES = [
   'SUPER_ADMIN',
@@ -49,28 +42,12 @@ export const SUGGESTED_ROLES = [
   'PR Manager',
 ];
 
-/**
- * Determine the dashboard for both standard and custom role names
- * based on the user's dynamic privileges.
- */
-export function getDashboardForProfile(profile) {
-  if (ROLE_DASHBOARD[profile?.role]) return ROLE_DASHBOARD[profile.role];
-  if (canOpenDashboard(profile, DASHBOARDS.ADMIN)) return DASHBOARDS.ADMIN;
-  if (canOpenDashboard(profile, DASHBOARDS.MARKETING)) return DASHBOARDS.MARKETING;
-  return DASHBOARDS.CALENDAR_EDITOR;
-}
-
-/** Whether a user may open a dashboard, by role or by any privilege it serves. */
-export function canOpenDashboard(profile, dashboard) {
+/** Admins get the full dashboard. Everyone else gets the simple event calendar. */
+export function usesAdminDashboard(profile) {
   if (!profile) return false;
-  if (dashboard === DASHBOARDS.CALENDAR_EDITOR) return true;
-  if (ROLE_DASHBOARD[profile.role] === dashboard) return true;
+  if (profile.role === ROLES.SUPER_ADMIN) return true;
   const perms = resolveUserPermissions(profile);
-  if (dashboard === DASHBOARDS.ADMIN) return perms.canManageUsers || perms.canViewAuditLogs;
-  if (dashboard === DASHBOARDS.MARKETING) {
-    return perms.canApproveOrReject || perms.canPublishEvent || perms.canImportExcel;
-  }
-  return false;
+  return perms.canManageUsers || perms.canViewAuditLogs;
 }
 
 /** Address segment for staff who have no department yet. */
@@ -184,7 +161,6 @@ export function getDefaultPermissionsForRole(role) {
         can_view_audit_logs: false,
       };
     case ROLES.MARKETING:
-    default:
       return {
         can_create_events: true,
         can_edit_events: true,
@@ -196,6 +172,9 @@ export function getDefaultPermissionsForRole(role) {
         can_manage_users: false,
         can_view_audit_logs: false,
       };
+    default:
+      // Custom roles have only what an admin ticked, exactly as the database enforces
+      return Object.fromEntries(PRIVILEGE_DEFINITIONS.map(({ key }) => [key, false]));
   }
 }
 

@@ -66,8 +66,8 @@ export default function PublicCalendarPage() {
                   className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl bg-[#1b2e4b] px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#2c4368] active:scale-[0.98]"
                 >
                   <LayoutDashboard className="h-3.5 w-3.5 shrink-0" />
-                  <span className="hidden sm:inline">Go to Workspace</span>
-                  <span className="sm:hidden">Workspace</span>
+                  <span className="hidden sm:inline">Open my calendar</span>
+                  <span className="sm:hidden">Open</span>
                 </Link>
               </>
             ) : (

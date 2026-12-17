@@ -1,202 +1,180 @@
-import React, { useMemo } from 'react';
-import { Bell, Briefcase, Check, Users } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Plus, Search, Users, X } from 'lucide-react';
 import { resolveNotificationRecipients } from '../../services/domainService';
 
+const MAX_RESULTS = 8;
+
+/** Pick people (or a whole team) and write each person's duty. */
 export default function EventNotifyPicker({
   domains = [],
-  selectedDomainIds = [],
   selectedMemberIds = [],
   dutiesByEmail = {},
-  onChangeDomains,
   onChangeMembers,
   onChangeDuties,
 }) {
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+
   const recipients = useMemo(
-    () =>
-      resolveNotificationRecipients({
-        domains,
-        selectedDomainIds,
-        selectedMemberIds,
-      }),
-    [domains, selectedDomainIds, selectedMemberIds]
+    () => resolveNotificationRecipients({ domains, selectedMemberIds }),
+    [domains, selectedMemberIds]
   );
 
-  const toggleDomain = (domainId) => {
-    if (selectedDomainIds.includes(domainId)) {
-      onChangeDomains(selectedDomainIds.filter((id) => id !== domainId));
-    } else {
-      onChangeDomains([...selectedDomainIds, domainId]);
+  const { teams, people } = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const chosen = new Set(recipients.map((r) => r.email.toLowerCase()));
+    const seen = new Set();
+    const matches = [];
+    for (const domain of domains) {
+      for (const m of domain.members) {
+        const key = m.email.toLowerCase();
+        if (chosen.has(key) || seen.has(key)) continue;
+        const team = m.department || domain.name;
+        if (q && !`${m.full_name} ${m.email} ${team}`.toLowerCase().includes(q)) continue;
+        seen.add(key);
+        matches.push({ ...m, team });
+      }
     }
+    return {
+      people: matches.sort((a, b) => a.full_name.localeCompare(b.full_name)),
+      teams: domains.filter(
+        (d) =>
+          d.members.some((m) => !chosen.has(m.email.toLowerCase())) &&
+          (!q || d.name.toLowerCase().includes(q))
+      ),
+    };
+  }, [domains, recipients, search]);
+
+  const add = (ids) => {
+    onChangeMembers([...new Set([...selectedMemberIds, ...ids])]);
+    setSearch('');
   };
 
-  const toggleMember = (memberId) => {
-    if (selectedMemberIds.includes(memberId)) {
-      onChangeMembers(selectedMemberIds.filter((id) => id !== memberId));
-    } else {
-      onChangeMembers([...selectedMemberIds, memberId]);
-    }
-  };
-
-  const handleDutyChange = (email, value) => {
-    if (!onChangeDuties) return;
+  const remove = (email) => {
     const key = email.toLowerCase();
-    onChangeDuties({
-      ...dutiesByEmail,
-      [key]: value,
-    });
+    // The same person can be listed in more than one team
+    const ids = new Set(
+      domains.flatMap((d) =>
+        d.members.filter((m) => m.email.toLowerCase() === key).map((m) => m.id)
+      )
+    );
+    onChangeMembers(selectedMemberIds.filter((id) => !ids.has(id)));
+    const nextDuties = { ...dutiesByEmail };
+    delete nextDuties[key];
+    onChangeDuties(nextDuties);
   };
-
-  const applyDutyToWholeDomain = (domain, value) => {
-    if (!onChangeDuties) return;
-    const next = { ...dutiesByEmail };
-    for (const m of domain.members || []) {
-      next[m.email.toLowerCase()] = value;
-    }
-    onChangeDuties(next);
-  };
-
-  if (domains.length === 0) {
-    return null;
-  }
 
   return (
-    <div className="rounded-xl border border-[#e5e9f0] bg-[#fafbfd] p-4 space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Bell className="h-4 w-4 text-[#b85478]" />
-          <div>
-            <p className="text-xs font-bold text-[#1b2e4b]">
-              Include People / Teams &amp; Assign Duties
-            </p>
-            <p className="text-[11px] text-[#64748b]">
-              Select teams or individuals and assign each person&apos;s job responsibility. They will
-              receive a notification with their assigned duty.
-            </p>
-          </div>
-        </div>
+    <div>
+      <label htmlFor="duty-search" className="block text-xs font-bold text-[#1b2e4b] mb-1">
+        Duties
+      </label>
 
-        {recipients.length > 0 && (
-          <span className="rounded-full bg-[#fce7f0] px-2.5 py-1 text-[11px] font-bold text-[#b85478]">
-            {recipients.length} {recipients.length === 1 ? 'person' : 'people'} selected
-          </span>
-        )}
-      </div>
-
-      {/* Whole Team / Domain Quick Pills */}
-      <div className="space-y-2.5">
-        {domains.map((domain) => {
-          const wholeSelected = selectedDomainIds.includes(domain.id);
-          const members = domain.members || [];
-          if (members.length === 0) return null;
-
-          return (
-            <div
-              key={domain.id}
-              className="rounded-xl border border-[#e7ebf2] bg-white p-3 space-y-2"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
+      {recipients.length > 0 && (
+        <ul className="mb-2 space-y-2">
+          {recipients.map((person) => {
+            const key = person.email.toLowerCase();
+            return (
+              <li
+                key={key}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e7ebf2] bg-[#fafbfd] px-3 py-2 sm:flex-nowrap"
+              >
+                <span
+                  title={person.email}
+                  className="min-w-0 flex-1 truncate text-sm font-semibold text-[#1b2e4b] sm:w-40 sm:flex-none"
+                >
+                  {person.full_name}
+                </span>
                 <button
                   type="button"
-                  onClick={() => toggleDomain(domain.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                    wholeSelected
-                      ? 'bg-[#1b2e4b] text-white'
-                      : 'bg-[#f3f5fa] text-[#1b2e4b] hover:bg-[#e7ecf5]'
-                  }`}
+                  onClick={() => remove(person.email)}
+                  aria-label={`Remove ${person.full_name}`}
+                  className="rounded-lg p-1 text-[#64748b] hover:bg-rose-50 hover:text-rose-600 cursor-pointer sm:order-last"
                 >
-                  {wholeSelected ? (
-                    <Check className="h-3.5 w-3.5 text-[#fce7f0]" />
-                  ) : (
-                    <Users className="h-3.5 w-3.5 text-[#b85478]" />
-                  )}
-                  <span>
-                    {wholeSelected
-                      ? `Whole ${domain.name} Team Selected`
-                      : `Include Whole ${domain.name} Team`}
-                  </span>
-                  <span className="opacity-75">({members.length})</span>
+                  <X className="h-4 w-4" />
                 </button>
-
-                {wholeSelected && onChangeDuties && (
-                  <input
-                    type="text"
-                    onChange={(e) => applyDutyToWholeDomain(domain, e.target.value)}
-                    placeholder={`Set common duty for all ${domain.name} members...`}
-                    className="w-full sm:w-64 rounded-lg border border-[#dfe4ed] bg-[#fafbfd] px-2.5 py-1 text-[11px] text-[#1b2e4b] placeholder:text-[#9aa5b6] focus:border-[#b85478] focus:bg-white focus:outline-none"
-                  />
-                )}
-              </div>
-
-              {/* Individual Members */}
-              <div className="flex flex-wrap gap-1.5">
-                {members.map((m) => {
-                  const isIncluded = wholeSelected || selectedMemberIds.includes(m.id);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={wholeSelected}
-                      onClick={() => toggleMember(m.id)}
-                      title={m.email}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        isIncluded
-                          ? 'border-[#b85478]/40 bg-[#fce7f0]/80 text-[#b85478]'
-                          : 'border-[#e5e9f0] bg-[#fafbfd] text-[#475569] hover:border-[#cfd7e3]'
-                      } ${wholeSelected ? 'opacity-80 cursor-default' : 'cursor-pointer'}`}
-                    >
-                      {isIncluded && <Check className="h-3 w-3" />}
-                      <span>{m.full_name}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Per-Person Duty Assignment Inputs */}
-      {recipients.length > 0 && onChangeDuties && (
-        <div className="rounded-xl border border-[#e7ebf2] bg-white p-3.5 space-y-2.5">
-          <div className="flex items-center gap-1.5">
-            <Briefcase className="h-3.5 w-3.5 text-[#b85478]" />
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#1b2e4b]">
-              Assign Job Responsibilities / Duties
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            {recipients.map((person) => {
-              const emailKey = person.email.toLowerCase();
-              const dutyValue = dutiesByEmail[emailKey] || '';
-              return (
-                <div
-                  key={emailKey}
-                  className="grid grid-cols-1 gap-1.5 sm:grid-cols-12 sm:items-center rounded-lg border border-[#eef1f6] bg-[#fafbfd] px-3 py-2"
-                >
-                  <div className="sm:col-span-5 min-w-0">
-                    <p className="truncate text-xs font-bold text-[#1b2e4b]">
-                      {person.full_name}
-                    </p>
-                    <p className="truncate text-[10.5px] text-[#64748b]">
-                      {person.domain_name} • {person.email}
-                    </p>
-                  </div>
-                  <div className="sm:col-span-7">
-                    <input
-                      type="text"
-                      value={dutyValue}
-                      onChange={(e) => handleDutyChange(person.email, e.target.value)}
-                      placeholder="e.g. Stage & AV setup, Guest registration, Photography..."
-                      className="w-full rounded-lg border border-[#dfe4ed] bg-white px-2.5 py-1.5 text-xs text-[#1b2e4b] placeholder:text-[#9aa5b6] focus:border-[#1b2e4b] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+                <input
+                  type="text"
+                  value={dutiesByEmail[key] || ''}
+                  onChange={(e) => onChangeDuties({ ...dutiesByEmail, [key]: e.target.value })}
+                  placeholder="Duty, e.g. Guest registration"
+                  aria-label={`Duty for ${person.full_name}`}
+                  className="w-full min-w-0 rounded-lg border border-[#dfe4ed] bg-white px-2.5 py-1.5 text-sm text-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none sm:flex-1"
+                />
+              </li>
+            );
+          })}
+        </ul>
       )}
+
+      <div
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        }}
+      >
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a6]" />
+          <input
+            id="duty-search"
+            type="text"
+            autoComplete="off"
+            value={search}
+            onFocus={() => setOpen(true)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                // Enter picks the first match instead of saving the event
+                e.preventDefault();
+                if (search.trim() && people[0]) add([people[0].id]);
+              }
+              if (e.key === 'Escape') setOpen(false);
+            }}
+            placeholder="Add a person or team"
+            className="w-full rounded-xl border border-[#dfe4ed] bg-white py-2.5 pl-9 pr-3 text-sm text-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none"
+          />
+        </div>
+
+        {open && (
+          <div className="mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-[#e5e9f0] bg-white py-1 shadow-sm">
+            {people.length === 0 && teams.length === 0 && (
+              <p className="px-3 py-2.5 text-xs text-[#64748b]">No one found.</p>
+            )}
+            {people.slice(0, MAX_RESULTS).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => add([m.id])}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-[#1b2e4b] hover:bg-[#f3f5fa] cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0 text-[#b85478]" />
+                <span className="font-semibold">{m.full_name}</span>
+                <span className="truncate text-xs text-[#64748b]">{m.team}</span>
+              </button>
+            ))}
+            {people.length > MAX_RESULTS && (
+              <p className="px-3 py-1.5 text-xs text-[#64748b]">
+                {people.length - MAX_RESULTS} more. Type a name to find them.
+              </p>
+            )}
+            {teams.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => add(d.members.map((m) => m.id))}
+                className="flex w-full items-center gap-2 border-t border-[#f1f3f8] px-3 py-2 text-left text-sm text-[#1b2e4b] hover:bg-[#f3f5fa] cursor-pointer"
+              >
+                <Users className="h-3.5 w-3.5 shrink-0 text-[#b85478]" />
+                <span>
+                  Everyone in <strong>{d.name}</strong> ({d.members.length})
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

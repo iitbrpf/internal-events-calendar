@@ -3,7 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth';
 import ProtectedRoute from './routes/ProtectedRoute';
 import WorkspaceRoute from './routes/WorkspaceRoute';
-import { DASHBOARDS } from './utils/permissions';
+import { OLD_ADDRESSES } from './utils/permissions';
 
 import PublicCalendarPage from './pages/public/PublicCalendarPage';
 import LoginPage from './pages/auth/LoginPage';
@@ -22,8 +22,8 @@ export default function App() {
         <Route element={<ProtectedRoute />}>
           <Route path="/:department/:userId/*" element={<WorkspaceRoute />} />
           {/* Older addresses (/admin, /ceo, /marketing...) keep working */}
-          {Object.values(DASHBOARDS).map((dashboard) => (
-            <Route key={dashboard} path={`/${dashboard}/*`} element={<WorkspaceRoute />} />
+          {OLD_ADDRESSES.map((address) => (
+            <Route key={address} path={`/${address}/*`} element={<WorkspaceRoute />} />
           ))}
         </Route>
 

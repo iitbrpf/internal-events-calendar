@@ -23,7 +23,7 @@ import {
   uploadEventBanner,
 } from '../../services/eventService';
 import {
-  fetchJobDomainsWithMembers,
+  fetchDutyDirectory,
   sendDummyEventNotifications,
 } from '../../services/domainService';
 import EventNotifyPicker from './EventNotifyPicker';
@@ -42,12 +42,11 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
   const [submitSuccess, setSubmitSuccess] = useState(null);
   const [submittingMode, setSubmittingMode] = useState(null); // 'DRAFT' | 'PENDING_APPROVAL' | 'PUBLISHED'
   const [domains, setDomains] = useState([]);
-  const [selectedDomainIds, setSelectedDomainIds] = useState([]);
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [dutiesByEmail, setDutiesByEmail] = useState({});
 
   useEffect(() => {
-    fetchJobDomainsWithMembers()
+    fetchDutyDirectory()
       .then(setDomains)
       .catch(() => {});
   }, []);
@@ -182,12 +181,11 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
 
       let notifSuffix = '';
       let notifWarning = '';
-      if (selectedDomainIds.length > 0 || selectedMemberIds.length > 0) {
+      if (selectedMemberIds.length > 0) {
         try {
           const notifRes = await sendDummyEventNotifications({
             event: saved,
             domains,
-            selectedDomainIds,
             selectedMemberIds,
             dutiesByEmail,
             senderId: profile.id,
@@ -517,10 +515,8 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
         {/* Notify Teams / Individuals & Assign Duties */}
         <EventNotifyPicker
           domains={domains}
-          selectedDomainIds={selectedDomainIds}
           selectedMemberIds={selectedMemberIds}
           dutiesByEmail={dutiesByEmail}
-          onChangeDomains={setSelectedDomainIds}
           onChangeMembers={setSelectedMemberIds}
           onChangeDuties={setDutiesByEmail}
         />
