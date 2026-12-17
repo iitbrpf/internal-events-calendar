@@ -37,11 +37,9 @@ export default function SettingsView() {
           <h2 className="text-base font-bold text-[#1b2e4b]">Database Security Enforcement</h2>
         </div>
         <p className="mt-2 text-xs leading-relaxed text-[#64748b]">
-          Row Level Security (RLS) is enabled on all 5 tables (<code>profiles</code>,{' '}
-          <code>events</code>, <code>event_approvals</code>, <code>audit_logs</code>,{' '}
-          <code>import_jobs</code>). Approval and publishing transitions run exclusively inside{' '}
-          <code>SECURITY DEFINER</code> PostgreSQL RPCs so the CEO can approve/reject/publish
-          without content-edit privileges.
+          Row Level Security (RLS) is enabled on every application table. Approval and publishing transitions run exclusively inside{' '}
+          <code>SECURITY DEFINER</code> PostgreSQL RPCs that check each user&apos;s
+          approve and publish privileges.
         </p>
       </div>
     </div>

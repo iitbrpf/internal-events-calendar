@@ -83,6 +83,16 @@ for (const table of ['profiles', 'audit_logs', 'event_approvals', 'import_jobs']
   });
 }
 
+// 2b. Included names are public, but recipient emails and messages must not be
+await testCase('Anon blocked from reading notification recipient emails', async () => {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/event_notifications?select=recipient_email,message&limit=1`,
+    { headers: anonHeaders }
+  );
+  if (res.status === 401 || res.status === 403) return `HTTP ${res.status} denied`;
+  throw new Error(`Expected 401/403, got HTTP ${res.status}. Apply migration 0013.`);
+});
+
 // 3. Anon cannot INSERT an event directly
 await testCase('Anon blocked from inserting into events', async () => {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/events`, {

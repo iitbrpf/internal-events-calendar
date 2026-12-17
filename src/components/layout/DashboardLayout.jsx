@@ -164,6 +164,9 @@ export default function DashboardLayout({ title, subtitle, navItems = [], childr
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 max-w-7xl w-full mx-auto">
+          <div className="mb-4 hidden justify-end lg:flex">
+            <NotificationBell align="right" direction="down" />
+          </div>
           {(title || subtitle) && (
             <div className="mb-6 flex items-start justify-between gap-4">
               <div>
@@ -175,9 +178,6 @@ export default function DashboardLayout({ title, subtitle, navItems = [], childr
                 {subtitle && (
                   <p className="mt-1 text-sm text-[#5f6c80]">{subtitle}</p>
                 )}
-              </div>
-              <div className="hidden lg:block shrink-0">
-                <NotificationBell align="right" direction="down" />
               </div>
             </div>
           )}

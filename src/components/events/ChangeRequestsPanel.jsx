@@ -22,6 +22,7 @@ const DIFF_FIELDS = [
   { key: 'description', label: 'Description' },
   { key: 'event_page_url', label: 'Event Page URL' },
   { key: 'registration_url', label: 'Registration URL' },
+  { key: 'banner_url', label: 'Banner Image' },
 ];
 
 function formatValue(val, isDate = false) {
@@ -85,7 +86,15 @@ function RequestStatusPill({ status }) {
   );
 }
 
-function ChangeRequestCard({ req, indexLabel, busyId, onApprove, onReject }) {
+function ChangeRequestCard({
+  req,
+  indexLabel,
+  busyId,
+  onApprove,
+  onReject,
+  canApprove = true,
+  canReject = true,
+}) {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [localError, setLocalError] = useState(null);
@@ -134,24 +143,28 @@ function ChangeRequestCard({ req, indexLabel, busyId, onApprove, onReject }) {
 
         {req.status === 'PENDING' && (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => onApprove(req)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{isBusy ? 'Applying...' : 'Approve & Apply'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => setRejectOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              <span>Reject</span>
-            </button>
+            {canApprove && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onApprove(req)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>{isBusy ? 'Applying...' : 'Approve & Apply'}</span>
+              </button>
+            )}
+            {canReject && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => setRejectOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+              >
+                <XCircle className="h-3.5 w-3.5" />
+                <span>Reject</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -229,6 +242,8 @@ export default function ChangeRequestsPanel({
   loading = false,
   error = null,
   onUpdated,
+  canApprove = true,
+  canReject = true,
 }) {
   const [tab, setTab] = useState('PENDING'); // 'PENDING' | 'HISTORY'
   const [busyId, setBusyId] = useState(null);
@@ -397,6 +412,8 @@ export default function ChangeRequestsPanel({
                         key={req.id}
                         req={req}
                         indexLabel={`Edit #${idx + 1}`}
+                        canApprove={canApprove}
+                        canReject={canReject}
                         busyId={busyId}
                         onApprove={handleApprove}
                         onReject={handleReject}

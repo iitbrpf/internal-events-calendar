@@ -37,6 +37,26 @@ function escapeHtml(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+const TIME_ZONE = 'Asia/Kolkata';
+
+function formatDate(iso: string): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: TIME_ZONE,
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(iso));
+}
+
+function formatTime(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: TIME_ZONE,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(iso));
+}
+
 function isSafeHttpUrl(url: unknown): string | null {
   if (typeof url !== 'string') return null;
   const trimmed = url.trim();
@@ -149,7 +169,7 @@ function buildEmailHtml({
 
               ${
                 description
-                  ? `<p style="margin:18px 0 0;font-size:13px;color:#5f6c80;line-height:1.6;white-space:pre-line;">${escapeHtml(description).slice(0, 600)}${description.length > 600 ? '...' : ''}</p>`
+                  ? `<p style="margin:18px 0 0;font-size:13px;color:#5f6c80;line-height:1.6;white-space:pre-line;">${escapeHtml(description.slice(0, 600))}${description.length > 600 ? '...' : ''}</p>`
                   : ''
               }
 
@@ -284,10 +304,10 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: callerError?.message || 'Invalid or expired session.' }, 401);
     }
 
-    // 2. Verify active staff profile
+    // 2. Verify active staff profile with create or edit privileges
     const { data: callerProfile, error: profileError } = await adminClient
       .from('profiles')
-      .select('id, full_name, is_active')
+      .select('id, full_name, role, is_active, permissions')
       .eq('id', caller.id)
       .single();
 
@@ -295,13 +315,64 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Forbidden: active staff account required.' }, 403);
     }
 
-    // 3. Parse payload
-    const payload = await req.json();
-    const event = payload?.event;
-    const recipients = Array.isArray(payload?.recipients) ? payload.recipients : [];
+    const callerPermissions = (callerProfile.permissions ?? {}) as Record<string, unknown>;
+    if (
+      callerProfile.role !== 'SUPER_ADMIN' &&
+      !callerPermissions.can_create_events &&
+      !callerPermissions.can_edit_events
+    ) {
+      return jsonResponse(
+        { error: 'Forbidden: create or edit event privilege required to send notifications.' },
+        403
+      );
+    }
 
-    if (!event?.id || !event?.title || recipients.length === 0) {
-      return jsonResponse({ error: 'Event details and at least one recipient are required.' }, 400);
+    // 3. Parse payload. The client only chooses WHICH event, WHICH directory members
+    //    and their duties: event details and addresses always come from the database,
+    //    so this function cannot be used to send arbitrary mail from MAIL_FROM.
+    const payload = await req.json();
+    const eventId = String(payload?.event?.id ?? '').trim();
+    const requested: Record<string, unknown>[] = Array.isArray(payload?.recipients)
+      ? payload.recipients
+      : [];
+
+    if (!eventId || requested.length === 0) {
+      return jsonResponse({ error: 'Event and at least one recipient are required.' }, 400);
+    }
+
+    const { data: event, error: eventError } = await adminClient
+      .from('events')
+      .select(
+        'id, title, description, start_date, end_date, location, event_page_url, registration_url'
+      )
+      .eq('id', eventId)
+      .maybeSingle();
+
+    if (eventError || !event) {
+      return jsonResponse({ error: eventError?.message || 'Event not found.' }, 404);
+    }
+
+    const { data: directory, error: directoryError } = await adminClient
+      .from('domain_members')
+      .select('full_name, email');
+
+    if (directoryError) {
+      return jsonResponse({ error: directoryError.message }, 500);
+    }
+
+    const nameByEmail = new Map<string, string>(
+      (directory ?? []).map((m) => [String(m.email).trim().toLowerCase(), String(m.full_name)])
+    );
+    const seenEmails = new Set<string>();
+    const recipients = requested.filter((r) => {
+      const email = String(r?.email ?? '').trim().toLowerCase();
+      if (!nameByEmail.has(email) || seenEmails.has(email)) return false;
+      seenEmails.add(email);
+      return true;
+    });
+
+    if (recipients.length === 0) {
+      return jsonResponse({ error: 'No recipients found in the team directory.' }, 400);
     }
 
     // 4. Check Microsoft Graph secrets
@@ -326,8 +397,10 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const dateRange = String(payload.dateRange || '');
-    const startTime = String(payload.startTime || '');
+    const startDay = formatDate(event.start_date);
+    const endDay = formatDate(event.end_date);
+    const dateRange = startDay === endDay ? startDay : `${startDay} to ${endDay}`;
+    const startTime = formatTime(event.start_date);
     const rowsToInsert: Record<string, unknown>[] = [];
     let sentCount = 0;
     let simulatedCount = 0;
@@ -335,11 +408,9 @@ Deno.serve(async (req: Request) => {
 
     for (const r of recipients) {
       const recipientEmail = String(r.email || '').trim().toLowerCase();
-      const recipientName = String(r.full_name || '').trim();
-      const domainName = r.domain_name ? String(r.domain_name).trim() : null;
-      const duty = r.duty ? String(r.duty).trim() : null;
-
-      if (!recipientEmail || !recipientName) continue;
+      const recipientName = nameByEmail.get(recipientEmail)!;
+      const domainName = r.domain_name ? String(r.domain_name).trim().slice(0, 120) : null;
+      const duty = r.duty ? String(r.duty).trim().slice(0, 500) : null;
 
       const subject = duty
         ? `[ASPIRE Duty Assigned] ${event.title}`

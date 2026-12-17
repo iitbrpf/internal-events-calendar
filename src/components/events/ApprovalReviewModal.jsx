@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -26,12 +26,20 @@ function formatHistoryDate(iso) {
 export default function ApprovalReviewModal({
   event,
   canApproveOrPublish = false,
+  canApprove = canApproveOrPublish,
+  canPublish = canApproveOrPublish,
   onClose,
   onUpdated,
 }) {
   const [comments, setComments] = useState('');
   const [busyAction, setBusyAction] = useState(null); // 'approve' | 'reject' | 'publish'
   const [error, setError] = useState(null);
+
+  // The modal stays mounted between events: never carry a note or error over
+  useEffect(() => {
+    setComments('');
+    setError(null);
+  }, [event?.id]);
 
   if (!event) return null;
 
@@ -197,20 +205,20 @@ export default function ApprovalReviewModal({
           </div>
         )}
 
-        {/* CEO / Super Admin Decision Controls (strictly read-only content) */}
-        {canApproveOrPublish && event.status === 'PENDING_APPROVAL' && (
+        {error && (
+          <div className="mt-6 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Reviewer Decision Controls (strictly read-only content) */}
+        {canApprove && event.status === 'PENDING_APPROVAL' && (
           <div className="mt-6 rounded-xl border border-[#e5e9f0] bg-[#fafbfd] p-4">
             <p className="text-xs font-bold text-[#1b2e4b]">Approval Decision</p>
             <p className="mt-0.5 text-[11px] text-[#64748b]">
               Comments are optional for approval and required for rejection.
             </p>
-
-            {error && (
-              <div className="mt-3 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
 
             <textarea
               rows={3}
@@ -244,7 +252,7 @@ export default function ApprovalReviewModal({
           </div>
         )}
 
-        {canApproveOrPublish && event.status === 'APPROVED' && (
+        {canPublish && event.status === 'APPROVED' && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3.5">
             <div>
               <p className="text-xs font-bold text-[#1b2e4b]">Ready for Public Calendar</p>

@@ -1,17 +1,27 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase';
 import { fetchUserProfile, signInWithEmail, signOut as authSignOut } from '../services/authService';
 
 const AuthContext = createContext(null);
+
+async function signOutQuietly() {
+  try {
+    await authSignOut();
+  } catch {
+    // Local state is cleared by the caller even if the server cannot be reached
+  }
+}
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authNotice, setAuthNotice] = useState(null);
+  const loadedUserIdRef = useRef(null);
 
   const loadProfileForSession = useCallback(async (nextSession) => {
     if (!nextSession?.user) {
+      loadedUserIdRef.current = null;
       setSession(null);
       setProfile(null);
       setLoading(false);
@@ -21,7 +31,8 @@ export function AuthProvider({ children }) {
     try {
       const userProfile = await fetchUserProfile(nextSession.user.id);
       if (!userProfile || !userProfile.is_active) {
-        await authSignOut();
+        loadedUserIdRef.current = null;
+        await signOutQuietly();
         setSession(null);
         setProfile(null);
         setAuthNotice(
@@ -31,16 +42,25 @@ export function AuthProvider({ children }) {
         return null;
       }
 
+      loadedUserIdRef.current = nextSession.user.id;
       setSession(nextSession);
       setProfile(userProfile);
       setAuthNotice(null);
       setLoading(false);
       return userProfile;
     } catch {
-      await authSignOut();
+      // A failed request (e.g. Wi-Fi dropped while the tab was in the background) is
+      // not proof the account is invalid: keep an already verified user signed in.
+      if (loadedUserIdRef.current === nextSession.user.id) {
+        setSession(nextSession);
+        setLoading(false);
+        return null;
+      }
       setSession(null);
       setProfile(null);
-      setAuthNotice('Unable to verify your staff profile. Please sign in again.');
+      setAuthNotice(
+        'Unable to load your staff profile. Check your connection, then refresh or sign in again.'
+      );
       setLoading(false);
       return null;
     }
@@ -49,16 +69,21 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      loadProfileForSession(data?.session ?? null);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) loadProfileForSession(data?.session ?? null);
+      })
+      .catch(() => {
+        if (mounted) loadProfileForSession(null);
+      });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
       if (event === 'SIGNED_OUT') {
+        loadedUserIdRef.current = null;
         setSession(null);
         setProfile(null);
         setLoading(false);
@@ -92,7 +117,7 @@ export function AuthProvider({ children }) {
       const loadedProfile = await loadProfileForSession(data.session);
       if (!loadedProfile) {
         throw new Error(
-          'Your account is inactive or missing a staff profile. Contact your Super Admin.'
+          'Could not open your account. It may be inactive or missing a staff profile, or the connection failed. Try again, then contact your Super Admin.'
         );
       }
       return loadedProfile;

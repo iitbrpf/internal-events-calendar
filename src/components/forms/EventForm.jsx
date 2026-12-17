@@ -28,9 +28,7 @@ import {
 } from '../../services/domainService';
 import EventNotifyPicker from './EventNotifyPicker';
 import { useAuth } from '../../hooks/useAuth';
-import { ROLES } from '../../utils/permissions';
-
-const CATEGORIES = ['EVENT', 'CONFERENCE', 'WORKSHOP', 'SEMINAR', 'SYMPOSIUM', 'WEBINAR'];
+import { getCategoryOptions, ROLES } from '../../utils/permissions';
 
 export default function EventForm({ event = null, onSuccess, onCancel }) {
   const { profile } = useAuth();
@@ -145,7 +143,7 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
 
     if (targetStatus === 'PENDING_APPROVAL') {
       const ok = window.confirm(
-        'Submit this event for CEO approval? Once submitted, the CEO will review and approve or reject it.'
+        'Submit this event for approval? Marketing or a Super Admin will review it before it is published.'
       );
       if (!ok) return;
     } else if (targetStatus === 'PUBLISHED' && isSuperAdmin) {
@@ -183,6 +181,7 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
       }
 
       let notifSuffix = '';
+      let notifWarning = '';
       if (selectedDomainIds.length > 0 || selectedMemberIds.length > 0) {
         try {
           const notifRes = await sendDummyEventNotifications({
@@ -195,11 +194,15 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
           });
           if (notifRes.sent > 0) {
             notifSuffix = ` Outlook email sent to ${notifRes.sent} recipient(s).`;
-          } else if (notifRes.count > 0) {
-            notifSuffix = ` Notifications logged for ${notifRes.count} recipient(s).`;
+          } else if (notifRes.simulated > 0) {
+            notifSuffix = ` Notifications logged for ${notifRes.simulated} recipient(s).`;
           }
-        } catch {
-          // Keep event save successful even if notification dispatch fails
+          if (notifRes.failed > 0) {
+            notifWarning = `Event saved, but the email failed for ${notifRes.failed} of ${notifRes.count} recipient(s). A Super Admin can see the details in the notification log under Teams & Domains.`;
+          }
+        } catch (notifErr) {
+          // The event itself is saved; only the notification failed
+          notifWarning = `Event saved, but notifications were not sent: ${notifErr.message}`;
         }
       }
       setSubmitSuccess(
@@ -209,6 +212,8 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
             : `Event saved (status: ${saved.status.replace('_', ' ')}).`
         }${notifSuffix}`
       );
+      // The form closes on success, so a warning shown inside it would be missed
+      if (notifWarning) window.alert(notifWarning);
       onSuccess?.(saved);
     } catch (err) {
       setSubmitError(err.message || 'Unable to save event.');
@@ -248,7 +253,8 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
           <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
           <span>
             This event is currently <strong>{event.status}</strong>. Saving significant edits will
-            automatically return it to <strong>Pending Approval</strong> for CEO re-review.
+            automatically return it to <strong>Pending Approval</strong>{' '}
+            and remove it from the public calendar until it is published again.
           </span>
         </div>
       )}
@@ -295,7 +301,7 @@ export default function EventForm({ event = null, onSuccess, onCancel }) {
               {...register('category')}
               className="w-full rounded-xl border border-[#dfe4ed] bg-white px-3.5 py-2.5 text-sm text-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none"
             >
-              {CATEGORIES.map((c) => (
+              {getCategoryOptions(event?.category).map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>

@@ -57,7 +57,7 @@ export async function fetchUserProfile(userId) {
     .from('profiles')
     .select('id, full_name, email, role, department, is_active, permissions, created_at, updated_at')
     .eq('id', userId)
-    .single();
+    .maybeSingle();
 
   if (error) {
     throw new Error(error.message || 'Failed to load user profile.');

@@ -28,8 +28,7 @@ import {
   getTodayDateKey,
 } from '../../utils/dateUtils';
 import { APP_TIMEZONE } from '../../services/supabase';
-
-const CATEGORIES = ['EVENT', 'CONFERENCE', 'WORKSHOP', 'SEMINAR', 'VISIT', 'WEBINAR'];
+import { getCategoryOptions } from '../../utils/permissions';
 
 function formatShortTime(iso) {
   return new Intl.DateTimeFormat('en-IN', {
@@ -113,6 +112,7 @@ function QuickEditModal({ event, pendingForEvent = [], domains = [], userId, onC
       }
 
       let notifiedCount = 0;
+      let notifWarning = '';
       if (targetEvent?.id && (selectedDomainIds.length > 0 || selectedMemberIds.length > 0)) {
         try {
           const notifRes = await sendDummyEventNotifications({
@@ -123,13 +123,17 @@ function QuickEditModal({ event, pendingForEvent = [], domains = [], userId, onC
             dutiesByEmail,
             senderId: userId,
           });
-          notifiedCount = notifRes.count;
-        } catch {
-          // Non-blocking if migration pending
+          notifiedCount = notifRes.sent + notifRes.simulated;
+          if (notifRes.failed > 0) {
+            notifWarning = `Notification failed for ${notifRes.failed} recipient(s).`;
+          }
+        } catch (notifErr) {
+          // The event itself is saved; only the notification failed
+          notifWarning = `Notifications were not sent: ${notifErr.message}`;
         }
       }
 
-      await onSaved(isEditing, notifiedCount);
+      await onSaved(isEditing, notifiedCount, notifWarning);
       onClose();
     } catch (err) {
       setError(err.message || 'Could not save event.');
@@ -291,7 +295,7 @@ function QuickEditModal({ event, pendingForEvent = [], domains = [], userId, onC
                 onChange={handleChange('category')}
                 className="w-full rounded-xl border border-[#dfe4ed] bg-white px-3.5 py-2.5 text-sm text-[#1b2e4b]"
               >
-                {CATEGORIES.map((c) => (
+                {getCategoryOptions(event?.category).map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -421,7 +425,7 @@ export default function DirectCalendarEditorPage() {
     navigate('/login', { replace: true });
   };
 
-  const handleSaved = async (wasEdit, notifiedCount = 0) => {
+  const handleSaved = async (wasEdit, notifiedCount = 0, notifWarning = '') => {
     await Promise.all([refetch(), refetchRequests()]);
     const notifMsg =
       notifiedCount > 0 ? ` Notification sent to ${notifiedCount} recipient(s).` : '';
@@ -430,9 +434,9 @@ export default function DirectCalendarEditorPage() {
         wasEdit
           ? 'Change request submitted! The live event stays visible while Marketing reviews your update.'
           : 'New event saved and sent to the Marketing team for approval and publishing.'
-      }${notifMsg}`
+      }${notifMsg}${notifWarning ? ` ${notifWarning}` : ''}`
     );
-    setTimeout(() => setSavedNotice(null), 5000);
+    setTimeout(() => setSavedNotice(null), notifWarning ? 15000 : 5000);
   };
 
   return (

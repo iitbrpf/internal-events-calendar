@@ -102,6 +102,10 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Target user profile not found.' }, 404);
     }
 
+    if (targetProfile.role === 'SUPER_ADMIN' && callerProfile.role !== 'SUPER_ADMIN') {
+      return jsonResponse({ error: 'Only a Super Admin can delete a Super Admin account.' }, 403);
+    }
+
     if (targetProfile.role === 'SUPER_ADMIN' && targetProfile.is_active) {
       const { count } = await adminClient
         .from('profiles')

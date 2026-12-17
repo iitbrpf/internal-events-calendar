@@ -5,12 +5,13 @@ A clean, secure, role-based Event Calendar Management Web Application built with
 ## Key Features
 
 - **Public Calendar (`/`)**: Institutional two-column layout with Monday-to-Sunday calendar, multi-day event span highlighting, date filtering, `Asia/Kolkata` timezone formatting, and dynamic Supabase data (`PUBLISHED` events only).
-- **4-Role RBAC Enforced by PostgreSQL RLS & `SECURITY DEFINER` RPCs**:
-  - `SUPER_ADMIN` (`/admin`) — Full event management, bulk approve/publish, Excel import/export, user management, audit logs, settings.
-  - `CEO` (`/ceo`) — Read-only event inspection, approve/reject (mandatory comment), publish approved events, bulk approve/publish, executive reports & export. Cannot edit event content.
-  - `HEAD_OF_OFFICE` (`/head-of-office`) — Create/edit events across departments, bulk submit, Excel import/export, approval tracking. Cannot delete or publish.
-  - `MARKETING` (`/marketing`) — Create/edit own team's events, banner uploads, RSVP/event URLs, Excel import/export, approval tracking. Cannot edit other teams' events, delete, approve, or publish.
-- **Approval Workflow**: `DRAFT → PENDING_APPROVAL → APPROVED → PUBLISHED` (with `REJECTED → DRAFT` revision loop and automatic revert to `PENDING_APPROVAL` on significant edits to published events).
+- **Roles & Per-User Privileges Enforced by PostgreSQL RLS & `SECURITY DEFINER` RPCs**:
+  - `SUPER_ADMIN` — Full event management, bulk approve/publish, Excel import/export, user management, audit logs, settings.
+  - `CEO` and `HEAD_OF_OFFICE` / PIC — Add events and propose edits directly on the calendar. Everything goes to Marketing for approval; published events stay live meanwhile. Cannot delete, approve, or publish.
+  - `MARKETING` — Create/edit own team's events, approve/reject (mandatory comment) and publish all submissions and change requests, Excel import/export. Cannot edit other teams' events directly or delete.
+  - Custom roles — Any role name, with privileges ticked per user in User Management.
+- **Workspace addresses**: each user works at `/<department>/<user-id>` (e.g. `/finance/<user-id>`), or `/staff/<user-id>` with no department set. The address never grants access; older addresses such as `/admin` redirect.
+- **Approval Workflow**: `DRAFT → PENDING_APPROVAL → APPROVED → PUBLISHED` (with a `REJECTED → DRAFT` revision loop). CEO/PIC edits are queued as change requests; a direct Marketing edit to a published event returns it to `PENDING_APPROVAL`.
 - **Excel Import & Export**: Downloadable `.xlsx` template, row-level validation preview, duplicate `external_id` handling (`new_only` vs `update_existing`), import history (`import_jobs`), and filtered `.xlsx`/`.csv` exports.
 
 ## Local Development

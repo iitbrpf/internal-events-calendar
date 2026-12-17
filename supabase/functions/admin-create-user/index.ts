@@ -128,6 +128,28 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Role name must be between 1 and 60 characters.' }, 400);
     }
 
+    // Only a SUPER_ADMIN may create another SUPER_ADMIN, and nobody else can hand
+    // out privileges they do not hold themselves.
+    const customPermissions = sanitizePermissions(payload.permissions);
+    if (callerProfile.role !== 'SUPER_ADMIN') {
+      if (role.toUpperCase() === 'SUPER_ADMIN') {
+        return jsonResponse({ error: 'Only a Super Admin can create another Super Admin.' }, 403);
+      }
+      if (!customPermissions) {
+        return jsonResponse({ error: 'Privileges must be specified for the new user.' }, 400);
+      }
+      const callerPermissions = (callerProfile.permissions ?? {}) as Record<string, unknown>;
+      const notHeld = PERMISSION_KEYS.filter(
+        (key) => customPermissions[key] && !callerPermissions[key]
+      );
+      if (notHeld.length > 0) {
+        return jsonResponse(
+          { error: `You cannot grant privileges you do not have: ${notHeld.join(', ')}.` },
+          403
+        );
+      }
+    }
+
     // 4. Create Supabase Auth user
     const { data: createdAuth, error: createAuthError } = await adminClient.auth.admin.createUser({
       email,
@@ -141,7 +163,6 @@ Deno.serve(async (req: Request) => {
     }
 
     // 5. Insert matching profile row (with optional custom permissions)
-    const customPermissions = sanitizePermissions(payload.permissions);
     const profileInsert: Record<string, unknown> = {
       id: createdAuth.user.id,
       full_name: fullName,

@@ -12,11 +12,30 @@ export const ROLE_LABELS = Object.freeze({
   MARKETING: 'Marketing',
 });
 
-export const ROLE_HOME_PATH = Object.freeze({
-  SUPER_ADMIN: '/admin',
-  CEO: '/ceo',
-  HEAD_OF_OFFICE: '/head-of-office',
-  MARKETING: '/marketing',
+export const SUGGESTED_DEPARTMENTS = [
+  'Administration',
+  'Executive',
+  'Finance',
+  'Human Resources',
+  'IT',
+  'Marketing',
+  'Operations',
+];
+
+/** Dashboard types. The values are also the older, still accepted, addresses. */
+export const DASHBOARDS = Object.freeze({
+  ADMIN: 'admin',
+  CEO: 'ceo',
+  HEAD_OF_OFFICE: 'head-of-office',
+  MARKETING: 'marketing',
+  CALENDAR_EDITOR: 'calendar-editor',
+});
+
+const ROLE_DASHBOARD = Object.freeze({
+  SUPER_ADMIN: DASHBOARDS.ADMIN,
+  CEO: DASHBOARDS.CEO,
+  HEAD_OF_OFFICE: DASHBOARDS.HEAD_OF_OFFICE,
+  MARKETING: DASHBOARDS.MARKETING,
 });
 
 export const SUGGESTED_ROLES = [
@@ -31,20 +50,48 @@ export const SUGGESTED_ROLES = [
 ];
 
 /**
- * Determine the best landing route for both standard and custom role names
+ * Determine the dashboard for both standard and custom role names
  * based on the user's dynamic privileges.
  */
+export function getDashboardForProfile(profile) {
+  if (ROLE_DASHBOARD[profile?.role]) return ROLE_DASHBOARD[profile.role];
+  if (canOpenDashboard(profile, DASHBOARDS.ADMIN)) return DASHBOARDS.ADMIN;
+  if (canOpenDashboard(profile, DASHBOARDS.MARKETING)) return DASHBOARDS.MARKETING;
+  return DASHBOARDS.CALENDAR_EDITOR;
+}
+
+/** Whether a user may open a dashboard, by role or by any privilege it serves. */
+export function canOpenDashboard(profile, dashboard) {
+  if (!profile) return false;
+  if (dashboard === DASHBOARDS.CALENDAR_EDITOR) return true;
+  if (ROLE_DASHBOARD[profile.role] === dashboard) return true;
+  const perms = resolveUserPermissions(profile);
+  if (dashboard === DASHBOARDS.ADMIN) return perms.canManageUsers || perms.canViewAuditLogs;
+  if (dashboard === DASHBOARDS.MARKETING) {
+    return perms.canApproveOrReject || perms.canPublishEvent || perms.canImportExcel;
+  }
+  return false;
+}
+
+/** Address segment for staff who have no department yet. */
+export const NO_DEPARTMENT_SLUG = 'staff';
+
+/** "Finance & Accounts" -> "finance-and-accounts" */
+export function getDepartmentSlug(department) {
+  const slug = (department || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || NO_DEPARTMENT_SLUG;
+}
+
+/** Each user's workspace address: `/<department>/<user-id>`. */
 export function getHomePathForProfile(profile) {
   if (!profile) return '/login';
-  if (ROLE_HOME_PATH[profile.role]) {
-    return ROLE_HOME_PATH[profile.role];
-  }
-  const perms = resolveUserPermissions(profile);
-  if (perms.canManageUsers || perms.canViewAuditLogs) return '/admin';
-  if (perms.canApproveOrReject || perms.canPublishEvent || perms.canImportExcel) {
-    return '/marketing';
-  }
-  return '/calendar-editor';
+  return `/${getDepartmentSlug(profile.department)}/${profile.id}`;
 }
 
 export const EVENT_STATUSES = Object.freeze({
@@ -55,6 +102,27 @@ export const EVENT_STATUSES = Object.freeze({
   PUBLISHED: 'PUBLISHED',
   ARCHIVED: 'ARCHIVED',
 });
+
+export const EVENT_CATEGORIES = Object.freeze([
+  'EVENT',
+  'CONFERENCE',
+  'WORKSHOP',
+  'SEMINAR',
+  'SYMPOSIUM',
+  'WEBINAR',
+  'VISIT',
+]);
+
+/**
+ * Category options for a form, always including the event's current category so
+ * editing an imported event never silently changes it.
+ */
+export function getCategoryOptions(currentCategory) {
+  const current = currentCategory?.trim();
+  return current && !EVENT_CATEGORIES.includes(current)
+    ? [...EVENT_CATEGORIES, current]
+    : [...EVENT_CATEGORIES];
+}
 
 export const STATUS_META = Object.freeze({
   DRAFT: { label: 'Draft', bg: 'bg-slate-100', text: 'text-slate-700', dot: 'bg-slate-400' },

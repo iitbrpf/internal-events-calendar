@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Calendar,
@@ -39,6 +39,8 @@ import DomainsManagementView from './DomainsManagementView';
 import AuditLogsView from './AuditLogsView';
 import SettingsView from './SettingsView';
 import { useChangeRequests, useStaffEvents } from '../../hooks/useEvents';
+import { usePermissions } from '../../hooks/usePermissions';
+import { useWorkspaceBase } from '../../hooks/useWorkspaceBase';
 import {
   approveEvent,
   deleteEvent,
@@ -49,20 +51,30 @@ import {
 import { formatFullDateRange, getDateKeyInTimeZone, getTodayDateKey } from '../../utils/dateUtils';
 
 const NAV_ITEMS = [
-  { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/admin/calendar', label: 'Event Calendar', icon: Calendar },
-  { to: '/admin/events', label: 'All Events', icon: List },
-  { to: '/admin/change-requests', label: 'Change Requests', icon: GitCompare },
-  { to: '/admin/add-event', label: 'Add Event', icon: PlusCircle },
-  { to: '/admin/excel-import', label: 'Excel Import', icon: Upload },
-  { to: '/admin/excel-export', label: 'Excel Export', icon: FileSpreadsheet },
-  { to: '/admin/users', label: 'User Management', icon: Users },
-  { to: '/admin/domains', label: 'Teams & Domains', icon: Briefcase },
-  { to: '/admin/audit-logs', label: 'Audit Logs', icon: Shield },
-  { to: '/admin/settings', label: 'Settings', icon: Settings },
+  { to: '', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/calendar', label: 'Event Calendar', icon: Calendar },
+  { to: '/events', label: 'All Events', icon: List },
+  { to: '/change-requests', label: 'Change Requests', icon: GitCompare, perm: 'canApproveOrReject' },
+  { to: '/add-event', label: 'Add Event', icon: PlusCircle, perm: 'canCreateEvent' },
+  { to: '/excel-import', label: 'Excel Import', icon: Upload, perm: 'canImportExcel' },
+  { to: '/excel-export', label: 'Excel Export', icon: FileSpreadsheet, perm: 'canExportExcel' },
+  { to: '/users', label: 'User Management', icon: Users, perm: 'canManageUsers' },
+  { to: '/domains', label: 'Teams & Domains', icon: Briefcase, perm: 'canManageUsers' },
+  { to: '/audit-logs', label: 'Audit Logs', icon: Shield, perm: 'canViewAuditLogs' },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
-function SuperAdminOverview({ events, loading, syncing, syncNotice, syncError, onSyncFeed }) {
+function SuperAdminOverview({
+  events,
+  loading,
+  syncing,
+  syncNotice,
+  syncError,
+  onSyncFeed,
+  canSync,
+  canCreate,
+}) {
+  const base = useWorkspaceBase();
   const todayKey = getTodayDateKey();
 
   const stats = useMemo(() => {
@@ -92,22 +104,26 @@ function SuperAdminOverview({ events, loading, syncing, syncNotice, syncError, o
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={syncing}
-            onClick={onSyncFeed}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-4 py-2.5 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] disabled:opacity-60 transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? 'Syncing Website...' : 'Sync Website Events'}</span>
-          </button>
-          <Link
-            to="/admin/add-event"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2c4368] transition-colors"
-          >
-            <PlusCircle className="h-4 w-4" />
-            <span>Quick Add Event</span>
-          </Link>
+          {canSync && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={onSyncFeed}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-4 py-2.5 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+              <span>{syncing ? 'Syncing Website...' : 'Sync Website Events'}</span>
+            </button>
+          )}
+          {canCreate && (
+            <Link
+              to={`${base}/add-event`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2c4368] transition-colors"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Quick Add Event</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -139,7 +155,7 @@ function SuperAdminOverview({ events, loading, syncing, syncNotice, syncError, o
               </p>
               <h2 className="mt-0.5 text-base font-bold text-[#1b2e4b]">Upcoming Events</h2>
             </div>
-            <Link to="/admin/events" className="text-xs font-semibold text-[#b85478] hover:underline">
+            <Link to={`${base}/events`} className="text-xs font-semibold text-[#b85478] hover:underline">
               View all
             </Link>
           </div>
@@ -176,6 +192,10 @@ function SuperAdminOverview({ events, loading, syncing, syncNotice, syncError, o
 
 export default function SuperAdminDashboard() {
   const navigate = useNavigate();
+  const perms = usePermissions();
+  const base = useWorkspaceBase();
+  const guard = (perm, element) =>
+    perms[perm] ? element : <Navigate to={base} replace />;
   const { events, loading, error, refetch } = useStaffEvents();
   const {
     changeRequests,
@@ -197,7 +217,9 @@ export default function SuperAdminDashboard() {
       const res = await syncAspireEventsFeed();
       await refetch();
       setSyncNotice(
-        `Synced ${res?.synced ?? 0} events from iitbresearchpark.com/data/events.json.`
+        `Checked ${res?.synced ?? 0} events from iitbresearchpark.com/data/events.json${
+          res?.inserted === undefined ? '' : `: ${res.inserted} new, ${res.updated} updated`
+        }.`
       );
     } catch (err) {
       setActionError(err.message || 'Website sync failed.');
@@ -298,7 +320,12 @@ export default function SuperAdminDashboard() {
   };
 
   return (
-    <DashboardLayout navItems={NAV_ITEMS}>
+    <DashboardLayout
+      navItems={NAV_ITEMS.filter((item) => !item.perm || perms[item.perm]).map((item) => ({
+        ...item,
+        to: `${base}${item.to}`,
+      }))}
+    >
       <Routes>
         <Route
           index
@@ -310,6 +337,8 @@ export default function SuperAdminDashboard() {
               syncNotice={syncNotice}
               syncError={actionError}
               onSyncFeed={handleSyncFeed}
+              canSync={perms.canManageUsers}
+              canCreate={perms.canCreateEvent}
             />
           }
         />
@@ -330,22 +359,26 @@ export default function SuperAdminDashboard() {
               error={actionError || error}
               headerAction={
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={syncing}
-                    onClick={handleSyncFeed}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-3.5 py-2 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] disabled:opacity-60 cursor-pointer"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-                    <span>{syncing ? 'Syncing...' : 'Sync Website'}</span>
-                  </button>
-                  <Link
-                    to="/admin/add-event"
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2c4368]"
-                  >
-                    <PlusCircle className="h-3.5 w-3.5" />
-                    <span>Add Event</span>
-                  </Link>
+                  {perms.canManageUsers && (
+                    <button
+                      type="button"
+                      disabled={syncing}
+                      onClick={handleSyncFeed}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#eddbe3] bg-[#fdf5f8] px-3.5 py-2 text-xs font-bold text-[#b85478] hover:bg-[#fce7f0] disabled:opacity-60 cursor-pointer"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                      <span>{syncing ? 'Syncing...' : 'Sync Website'}</span>
+                    </button>
+                  )}
+                  {perms.canCreateEvent && (
+                    <Link
+                      to={`${base}/add-event`}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2c4368]"
+                    >
+                      <PlusCircle className="h-3.5 w-3.5" />
+                      <span>Add Event</span>
+                    </Link>
+                  )}
                 </div>
               }
               renderBulkActions={(selected, clearSelection) => {
@@ -355,7 +388,7 @@ export default function SuperAdminDashboard() {
                 ).length;
                 return (
                   <>
-                    {approvable > 0 && (
+                    {perms.canApproveOrReject && approvable > 0 && (
                       <button
                         type="button"
                         disabled={bulkBusy}
@@ -365,7 +398,7 @@ export default function SuperAdminDashboard() {
                         {bulkBusy ? 'Processing...' : `Approve Selected (${approvable})`}
                       </button>
                     )}
-                    {publishable > 0 && (
+                    {perms.canPublishEvent && publishable > 0 && (
                       <button
                         type="button"
                         disabled={bulkBusy}
@@ -375,15 +408,17 @@ export default function SuperAdminDashboard() {
                         {bulkBusy ? 'Processing...' : `Publish Selected (${publishable})`}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      disabled={bulkBusy}
-                      onClick={() => handleBulkDelete(selected, clearSelection)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>{bulkBusy ? 'Deleting...' : `Delete Selected (${selected.length})`}</span>
-                    </button>
+                    {perms.canDeleteEvent && (
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
+                        onClick={() => handleBulkDelete(selected, clearSelection)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>{bulkBusy ? 'Deleting...' : `Delete Selected (${selected.length})`}</span>
+                      </button>
+                    )}
                   </>
                 );
               }}
@@ -398,7 +433,7 @@ export default function SuperAdminDashboard() {
                     <Eye className="h-3.5 w-3.5" />
                     <span>Review</span>
                   </button>
-                  {['DRAFT', 'REJECTED'].includes(ev.status) && (
+                  {perms.canSubmitForApproval && ['DRAFT', 'REJECTED'].includes(ev.status) && (
                     <button
                       type="button"
                       onClick={() => handleSubmit(ev)}
@@ -408,21 +443,25 @@ export default function SuperAdminDashboard() {
                       <Send className="h-3.5 w-3.5" />
                     </button>
                   )}
-                  <Link
-                    to={`/admin/events/${ev.id}/edit`}
-                    title="Edit Event"
-                    className="inline-flex items-center rounded-lg border border-[#dfe4ed] bg-white p-1.5 text-[#475569] hover:text-[#1b2e4b] hover:bg-[#f3f5fa]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(ev)}
-                    title="Delete Event"
-                    className="inline-flex items-center rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {perms.can_edit_events && (
+                    <Link
+                      to={`${base}/events/${ev.id}/edit`}
+                      title="Edit Event"
+                      className="inline-flex items-center rounded-lg border border-[#dfe4ed] bg-white p-1.5 text-[#475569] hover:text-[#1b2e4b] hover:bg-[#f3f5fa]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Link>
+                  )}
+                  {perms.canDeleteEvent && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(ev)}
+                      title="Delete Event"
+                      className="inline-flex items-center rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
             />
@@ -430,28 +469,32 @@ export default function SuperAdminDashboard() {
         />
         <Route
           path="change-requests"
-          element={
+          element={guard(
+            'canApproveOrReject',
             <ChangeRequestsPanel
               changeRequests={changeRequests}
               loading={loadingRequests}
               error={requestsError}
+              canApprove={perms.canApproveOrReject && perms.canPublishEvent}
+              canReject={perms.canApproveOrReject}
               onUpdated={async () => {
                 await Promise.all([refetch(), refetchRequests()]);
               }}
             />
-          }
+          )}
         />
         <Route
           path="add-event"
-          element={
+          element={guard(
+            'canCreateEvent',
             <EventForm
-              onCancel={() => navigate('/admin/events')}
+              onCancel={() => navigate(`${base}/events`)}
               onSuccess={async () => {
                 await refetch();
-                navigate('/admin/events');
+                navigate(`${base}/events`);
               }}
             />
-          }
+          )}
         />
         <Route
           path="events/:id/edit"
@@ -459,28 +502,36 @@ export default function SuperAdminDashboard() {
             <EditEventRoute
               events={events}
               loading={loading}
-              returnTo="/admin/events"
+              returnTo={`${base}/events`}
               onSaved={refetch}
             />
           }
         />
         <Route
           path="excel-import"
-          element={<ExcelImportPanel existingEvents={events} onImported={refetch} />}
+          element={guard(
+            'canImportExcel',
+            <ExcelImportPanel existingEvents={events} onImported={refetch} />
+          )}
         />
         <Route
           path="excel-export"
-          element={<ExcelExportPanel events={events} title="Export All Institutional Events" />}
+          element={guard(
+            'canExportExcel',
+            <ExcelExportPanel events={events} title="Export All Institutional Events" />
+          )}
         />
-        <Route path="users" element={<UserManagementView />} />
-        <Route path="domains" element={<DomainsManagementView />} />
-        <Route path="audit-logs" element={<AuditLogsView />} />
+        <Route path="users" element={guard('canManageUsers', <UserManagementView />)} />
+        <Route path="domains" element={guard('canManageUsers', <DomainsManagementView />)} />
+        <Route path="audit-logs" element={guard('canViewAuditLogs', <AuditLogsView />)} />
         <Route path="settings" element={<SettingsView />} />
+        <Route path="*" element={<Navigate to={base} replace />} />
       </Routes>
 
       <ApprovalReviewModal
         event={reviewEvent}
-        canApproveOrPublish
+        canApprove={perms.canApproveOrReject}
+        canPublish={perms.canPublishEvent}
         onClose={() => setReviewEvent(null)}
         onUpdated={refetch}
       />

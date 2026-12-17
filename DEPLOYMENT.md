@@ -2,19 +2,30 @@
 
 ## 1. Pre-Deployment Checklist
 
-- [ ] All 4 SQL migrations applied in Supabase (`0001` through `0004`).
+- [ ] All SQL migrations in `supabase/migrations` applied in order (`0001` through `0013`). In `0010`, replace the cron secret placeholder first (do not commit the real value).
 - [ ] `supabase/tests/rls_and_rbac_tests.sql` passes cleanly in Supabase SQL Editor.
-- [ ] `npm run security:audit` reports **14/14 passed** (including `disable_signup = true`).
+- [ ] `npm run security:audit` reports every check passed (including `disable_signup = true`).
 - [ ] `npm run build` succeeds with exit code `0`.
 
-## 2. Deploy the User Provisioning Edge Function (Supabase)
+## 2. Deploy the Edge Functions (Supabase)
 
-Required for Super Admin's **Create Staff User** button:
+| Function | Used for | Secrets |
+|---|---|---|
+| `admin-create-user` | Create / bulk-provision users | none |
+| `admin-delete-user` | Delete users | none |
+| `send-event-notifications` | Outlook duty emails | `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, `MAIL_FROM` |
+| `sync-aspire-events` | Website sync (button + daily 9 AM IST cron) | `SYNC_CRON_SECRET` |
+
+Until the `MS_*` and `MAIL_FROM` secrets are set, notifications are only logged (`SIMULATED_SENT`) and no email is sent.
+
 
 ```powershell
 npx supabase login
 npx supabase link --project-ref oshhyjpjndfmcmuqzwyr
 npx supabase functions deploy admin-create-user
+npx supabase functions deploy admin-delete-user
+npx supabase functions deploy send-event-notifications
+npx supabase functions deploy sync-aspire-events --no-verify-jwt
 ```
 
 Supabase automatically injects `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` into the Edge Function runtime — **never** add `SUPABASE_SERVICE_ROLE_KEY` to Vercel or any `VITE_` variable.
@@ -56,9 +67,8 @@ In **Supabase Dashboard → Authentication → URL Configuration**:
    - Confirm only `PUBLISHED` events render on the public calendar.
    - Refresh `/login` directly to verify Vercel SPA rewrites work without 404.
 2. Log in and verify all 4 accounts:
-   - **Super Admin** (`/admin`): Overview, All Events, Bulk Publish, User Management, Audit Logs.
-   - **CEO** (`/ceo`): Pending Approvals, Approve/Reject (mandatory comment), Publish, Reports & Export.
-   - **Head of Office** (`/head-of-office`): Create/Edit, Excel Import/Export, Approval Tracking (no Delete/Publish).
-   - **Marketing** (`/marketing`): My Team's Events, Banner Upload, Excel Import/Export, Approval Tracking (no Delete/Approve/Publish).
+   - **Super Admin**: Overview, All Events, Bulk Publish, User Management, Audit Logs.
+   - **CEO** and **Head of Office / PIC**: Calendar with Add Event and Edit (edits become change requests).
+   - **Marketing**: My Team's Events, Excel Import/Export, Approval Queue (approve, reject, publish; no Delete).
 3. Test **Forgot Password** from `/login` and confirm the email link opens `/reset-password` on your production domain.
 4. Re-run `npm run security:audit` to confirm production RLS & Auth settings remain locked down.

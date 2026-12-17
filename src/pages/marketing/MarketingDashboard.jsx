@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Calendar,
@@ -30,6 +30,7 @@ import ChangeRequestsPanel from '../../components/events/ChangeRequestsPanel';
 import { useChangeRequests, useStaffEvents } from '../../hooks/useEvents';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useWorkspaceBase } from '../../hooks/useWorkspaceBase';
 import { canUserEditEvent } from '../../utils/permissions';
 import {
   approveEvent,
@@ -40,15 +41,27 @@ import {
 import { formatFullDateRange } from '../../utils/dateUtils';
 
 const NAV_ITEMS = [
-  { to: '/marketing', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/marketing/calendar', label: 'Event Calendar', icon: Calendar },
-  { to: '/marketing/create', label: 'Create Event', icon: PlusCircle },
-  { to: '/marketing/excel-import', label: 'Excel Import', icon: Upload },
-  { to: '/marketing/excel-export', label: 'Excel Export', icon: FileSpreadsheet },
-  { to: '/marketing/approvals', label: 'Approval Queue', icon: ClipboardCheck },
+  { to: '', label: 'Overview', icon: LayoutDashboard, end: true },
+  { to: '/calendar', label: 'Event Calendar', icon: Calendar },
+  { to: '/events', label: "My Team's Events", icon: List },
+  { to: '/create', label: 'Create Event', icon: PlusCircle, anyOf: ['canCreateEvent'] },
+  { to: '/excel-import', label: 'Excel Import', icon: Upload, anyOf: ['canImportExcel'] },
+  {
+    to: '/excel-export',
+    label: 'Excel Export',
+    icon: FileSpreadsheet,
+    anyOf: ['canExportExcel'],
+  },
+  {
+    to: '/approvals',
+    label: 'Approval Queue',
+    icon: ClipboardCheck,
+    anyOf: ['canApproveOrReject', 'canPublishEvent'],
+  },
 ];
 
-function MarketingOverview({ events, loading }) {
+function MarketingOverview({ events, loading, canCreate }) {
+  const base = useWorkspaceBase();
   const stats = useMemo(
     () => ({
       total: events.length,
@@ -70,13 +83,15 @@ function MarketingOverview({ events, loading }) {
             Marketing Dashboard
           </h1>
         </div>
-        <Link
-          to="/marketing/create"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2c4368]"
-        >
-          <PlusCircle className="h-4 w-4" />
-          <span>Create Event</span>
-        </Link>
+        {canCreate && (
+          <Link
+            to={`${base}/create`}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#2c4368]"
+          >
+            <PlusCircle className="h-4 w-4" />
+            <span>Create Event</span>
+          </Link>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -89,7 +104,7 @@ function MarketingOverview({ events, loading }) {
       <div className="institutional-card p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-base font-bold text-[#1b2e4b]">Recent Events</h2>
-          <Link to="/marketing/calendar" className="text-xs font-semibold text-[#b85478] hover:underline">
+          <Link to={`${base}/calendar`} className="text-xs font-semibold text-[#b85478] hover:underline">
             View calendar
           </Link>
         </div>
@@ -124,6 +139,7 @@ export default function MarketingDashboard() {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const perms = usePermissions();
+  const base = useWorkspaceBase();
   const { events, loading, error, refetch } = useStaffEvents();
   const {
     changeRequests,
@@ -138,7 +154,7 @@ export default function MarketingDashboard() {
   const handleBulkSubmit = async (selectedEvents, clearSelection) => {
     const eligible = selectedEvents.filter((e) => ['DRAFT', 'REJECTED'].includes(e.status));
     if (eligible.length === 0) return;
-    if (!window.confirm(`Submit ${eligible.length} team event(s) for CEO approval?`)) return;
+    if (!window.confirm(`Submit ${eligible.length} team event(s) for approval?`)) return;
     setActionError(null);
     setBulkBusy(true);
     const errors = [];
@@ -161,7 +177,7 @@ export default function MarketingDashboard() {
   );
 
   const handleSubmit = async (ev) => {
-    if (!window.confirm(`Submit "${ev.title}" for CEO approval?`)) return;
+    if (!window.confirm(`Submit "${ev.title}" for approval?`)) return;
     setActionError(null);
     try {
       await submitEventForApproval(ev.id);
@@ -172,9 +188,7 @@ export default function MarketingDashboard() {
   };
 
   const handleBulkApproveAndPublish = async (selectedEvents, clearSelection) => {
-    const eligible = selectedEvents.filter((e) =>
-      ['PENDING_APPROVAL', 'APPROVED'].includes(e.status)
-    );
+    const eligible = selectedEvents.filter(canApproveAndPublish);
     if (eligible.length === 0) return;
     if (!window.confirm(`Approve and publish ${eligible.length} event(s) to the public calendar?`)) {
       return;
@@ -229,6 +243,16 @@ export default function MarketingDashboard() {
     }
   };
 
+  const canApprove = perms.canApproveOrReject;
+  const canPublish = perms.canPublishEvent;
+  const canApproveAndPublish = (ev) =>
+    (ev.status === 'PENDING_APPROVAL' && canApprove && canPublish) ||
+    (ev.status === 'APPROVED' && canPublish);
+
+  const hasAny = (keys) => !keys || keys.some((key) => perms[key]);
+  const guard = (keys, element) =>
+    hasAny(keys) ? element : <Navigate to={base} replace />;
+
   const renderRowActions = (ev) => (
     <div className="inline-flex items-center justify-end gap-1.5">
       <button
@@ -241,14 +265,14 @@ export default function MarketingDashboard() {
       </button>
       {perms.can_edit_events && (
         <Link
-          to={`/marketing/events/${ev.id}/edit`}
+          to={`${base}/events/${ev.id}/edit`}
           title="Edit Team Event"
           className="inline-flex items-center rounded-lg border border-[#dfe4ed] bg-white p-1.5 text-[#475569] hover:text-[#1b2e4b] hover:bg-[#f3f5fa]"
         >
           <Pencil className="h-3.5 w-3.5" />
         </Link>
       )}
-      {ev.status === 'REJECTED' && (
+      {ev.status === 'REJECTED' && perms.can_edit_events && (
         <button
           type="button"
           onClick={() => handleReturnToDraft(ev)}
@@ -259,11 +283,11 @@ export default function MarketingDashboard() {
           <span>Draft</span>
         </button>
       )}
-      {['DRAFT', 'REJECTED'].includes(ev.status) && (
+      {['DRAFT', 'REJECTED'].includes(ev.status) && perms.canSubmitForApproval && (
         <button
           type="button"
           onClick={() => handleSubmit(ev)}
-          title="Submit for CEO Approval"
+          title="Submit for Approval"
           className="inline-flex items-center gap-1 rounded-lg bg-[#b85478] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#9c4263] cursor-pointer"
         >
           <Send className="h-3.5 w-3.5" />
@@ -274,9 +298,23 @@ export default function MarketingDashboard() {
   );
 
   return (
-    <DashboardLayout navItems={NAV_ITEMS}>
+    <DashboardLayout
+      navItems={NAV_ITEMS.filter((item) => hasAny(item.anyOf)).map((item) => ({
+        ...item,
+        to: `${base}${item.to}`,
+      }))}
+    >
       <Routes>
-        <Route index element={<MarketingOverview events={events} loading={loading} />} />
+        <Route
+          index
+          element={
+            <MarketingOverview
+              events={events}
+              loading={loading}
+              canCreate={perms.canCreateEvent}
+            />
+          }
+        />
         <Route
           path="calendar"
           element={
@@ -284,16 +322,50 @@ export default function MarketingDashboard() {
           }
         />
         <Route
-          path="create"
+          path="events"
           element={
-            <EventForm
-              onCancel={() => navigate('/marketing')}
-              onSuccess={async () => {
-                await refetch();
-                navigate('/marketing');
-              }}
+            <EventsTableView
+              title="My Team's Events"
+              subtitle="Edit, submit, and revise events created by your team, including drafts and rejected events."
+              events={teamEvents}
+              loading={loading}
+              error={actionError || error}
+              renderBulkActions={
+                perms.canSubmitForApproval
+                  ? (selected, clearSelection) => {
+                      const count = selected.filter((e) =>
+                        ['DRAFT', 'REJECTED'].includes(e.status)
+                      ).length;
+                      if (count === 0) return null;
+                      return (
+                        <button
+                          type="button"
+                          disabled={bulkBusy}
+                          onClick={() => handleBulkSubmit(selected, clearSelection)}
+                          className="rounded-lg bg-[#b85478] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#9c4263] disabled:opacity-50 cursor-pointer"
+                        >
+                          {bulkBusy ? 'Submitting...' : `Submit Selected (${count})`}
+                        </button>
+                      );
+                    }
+                  : null
+              }
+              renderRowActions={renderRowActions}
             />
           }
+        />
+        <Route
+          path="create"
+          element={guard(
+            ['canCreateEvent'],
+            <EventForm
+              onCancel={() => navigate(base)}
+              onSuccess={async () => {
+                await refetch();
+                navigate(`${base}/events`);
+              }}
+            />
+          )}
         />
         <Route
           path="events/:id/edit"
@@ -301,25 +373,34 @@ export default function MarketingDashboard() {
             <EditEventRoute
               events={events}
               loading={loading}
-              returnTo="/marketing"
+              returnTo={`${base}/events`}
               onSaved={refetch}
             />
           }
         />
         <Route
           path="excel-import"
-          element={<ExcelImportPanel existingEvents={events} onImported={refetch} />}
+          element={guard(
+            ['canImportExcel'],
+            <ExcelImportPanel existingEvents={events} onImported={refetch} />
+          )}
         />
         <Route
           path="excel-export"
-          element={<ExcelExportPanel events={events} title="Export Permitted Events" />}
+          element={guard(
+            ['canExportExcel'],
+            <ExcelExportPanel events={events} title="Export Permitted Events" />
+          )}
         />
         <Route
           path="approvals"
-          element={
+          element={guard(
+            ['canApproveOrReject', 'canPublishEvent'],
             <div className="space-y-6">
               <ChangeRequestsPanel
                 changeRequests={changeRequests}
+                canApprove={canApprove && canPublish}
+                canReject={canApprove}
                 loading={loadingRequests}
                 error={requestsError}
                 onUpdated={async () => {
@@ -334,9 +415,7 @@ export default function MarketingDashboard() {
                 loading={loading}
                 error={actionError || error}
                 renderBulkActions={(selected, clearSelection) => {
-                  const count = selected.filter((e) =>
-                    ['PENDING_APPROVAL', 'APPROVED'].includes(e.status)
-                  ).length;
+                  const count = selected.filter(canApproveAndPublish).length;
                   if (count === 0) return null;
                   return (
                     <button
@@ -359,7 +438,7 @@ export default function MarketingDashboard() {
                       <Eye className="h-3.5 w-3.5" />
                       <span>Review</span>
                     </button>
-                    {['PENDING_APPROVAL', 'APPROVED'].includes(ev.status) && (
+                    {canApproveAndPublish(ev) && (
                       <button
                         type="button"
                         onClick={() => handleApproveAndPublishOne(ev)}
@@ -373,13 +452,15 @@ export default function MarketingDashboard() {
                 )}
               />
             </div>
-          }
+          )}
         />
+        <Route path="*" element={<Navigate to={base} replace />} />
       </Routes>
 
       <ApprovalReviewModal
         event={inspectEvent}
-        canApproveOrPublish
+        canApprove={canApprove}
+        canPublish={canPublish}
         onClose={() => setInspectEvent(null)}
         onUpdated={refetch}
       />

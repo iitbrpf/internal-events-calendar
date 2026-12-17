@@ -1,7 +1,8 @@
 // ============================================================================
 // Supabase Edge Function: sync-aspire-events
-// Fetches https://iitbresearchpark.com/data/events.json and upserts all unique
-// events into public.events (idempotent via external_id).
+// Fetches https://iitbresearchpark.com/data/events.json and, matching on
+// external_id, inserts new events and updates ones whose details changed.
+// Existing events keep their status, publish date and creator.
 //
 // Authorized triggers:
 // 1. Super Admin manual click: Authorization: Bearer <user_jwt>
@@ -253,12 +254,66 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ synced: 0, message: 'No valid events found in feed.' }, 200);
     }
 
-    const { error: upsertError } = await adminClient
-      .from('events')
-      .upsert(upsertRows, { onConflict: 'external_id' });
+    // Compare with what is already stored so unchanged events are left alone
+    // (no reset publish dates, no republishing, no daily audit-log noise).
+    const contentFields = [
+      'title',
+      'description',
+      'location',
+      'organizer',
+      'category',
+      'banner_url',
+      'registration_url',
+      'event_page_url',
+    ] as const;
 
-    if (upsertError) {
-      return jsonResponse({ error: upsertError.message }, 400);
+    const existingById = new Map<string, Record<string, unknown>>();
+    const ids = upsertRows.map((r) => r.external_id);
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: existingRows, error: existingError } = await adminClient
+        .from('events')
+        .select(`id, external_id, start_date, end_date, ${contentFields.join(', ')}`)
+        .in('external_id', ids.slice(i, i + 100));
+      if (existingError) {
+        return jsonResponse({ error: existingError.message }, 400);
+      }
+      for (const row of (existingRows ?? []) as unknown as Record<string, unknown>[]) {
+        existingById.set(String(row.external_id), row);
+      }
+    }
+
+    const newRows = upsertRows.filter((r) => !existingById.has(r.external_id));
+    if (newRows.length > 0) {
+      const { error: insertError } = await adminClient.from('events').insert(newRows);
+      if (insertError) {
+        return jsonResponse({ error: insertError.message }, 400);
+      }
+    }
+
+    let updatedCount = 0;
+    for (const row of upsertRows) {
+      const current = existingById.get(row.external_id);
+      if (!current) continue;
+
+      const changes: Record<string, unknown> = {};
+      for (const field of contentFields) {
+        if ((current[field] ?? null) !== (row[field] ?? null)) changes[field] = row[field];
+      }
+      for (const field of ['start_date', 'end_date'] as const) {
+        if (new Date(String(current[field])).getTime() !== new Date(row[field]).getTime()) {
+          changes[field] = row[field];
+        }
+      }
+      if (Object.keys(changes).length === 0) continue;
+
+      const { error: updateError } = await adminClient
+        .from('events')
+        .update({ ...changes, updated_by: actorId })
+        .eq('id', current.id);
+      if (updateError) {
+        return jsonResponse({ error: `${row.title}: ${updateError.message}` }, 400);
+      }
+      updatedCount++;
     }
 
     // 3. Log sync run in audit_logs
@@ -272,6 +327,8 @@ Deno.serve(async (req: Request) => {
         source_url: FEED_URL,
         trigger: triggerType,
         synced_count: upsertRows.length,
+        inserted_count: newRows.length,
+        updated_count: updatedCount,
         synced_at: nowIso,
       },
     });
@@ -279,6 +336,8 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(
       {
         synced: upsertRows.length,
+        inserted: newRows.length,
+        updated: updatedCount,
         trigger: triggerType,
         source: FEED_URL,
         synced_at: nowIso,

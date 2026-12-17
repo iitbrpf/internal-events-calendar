@@ -18,6 +18,7 @@ DECLARE
 
   v_mkt_event_id  UUID;
   v_hoo_event_id  UUID;
+  v_request_id    UUID;
   v_count         INTEGER;
   v_status        TEXT;
   v_failed        BOOLEAN;
@@ -97,31 +98,33 @@ BEGIN
   ASSERT v_status = 'PENDING_APPROVAL', 'FAIL: Submit RPC should transition DRAFT -> PENDING_APPROVAL.';
 
   -- --------------------------------------------------------------------------
-  -- TEST 3: HEAD OF OFFICE creates event; Marketing CANNOT edit HOO's event
+  -- TEST 3: HEAD OF OFFICE (PIC) events always go to review; Marketing CANNOT edit them
   -- --------------------------------------------------------------------------
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_hoo_id, 'role', 'authenticated')::text, true);
 
   INSERT INTO public.events (title, start_date, end_date, status, created_by)
   VALUES ('Board Strategy Meet', '2026-12-20 10:00+05:30', '2026-12-20 16:00+05:30', 'DRAFT', v_hoo_id)
-  RETURNING id INTO v_hoo_event_id;
+  RETURNING id, status INTO v_hoo_event_id, v_status;
+  ASSERT v_status = 'PENDING_APPROVAL', 'FAIL: PIC events must be created as PENDING_APPROVAL.';
 
-  -- Switch to Marketing and try to edit HOO's event
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_mkt1_id, 'role', 'authenticated')::text, true);
   UPDATE public.events SET title = 'Hijacked Title' WHERE id = v_hoo_event_id;
   SELECT COUNT(*) INTO v_count FROM public.events WHERE id = v_hoo_event_id AND title = 'Hijacked Title';
   ASSERT v_count = 0, 'FAIL: Marketing must not be able to edit another team''s event.';
 
   -- --------------------------------------------------------------------------
-  -- TEST 4: CEO cannot edit event content, CAN reject (with comment), approve & publish
+  -- TEST 4: CEO cannot approve/publish (0005+); Marketing rejects, approves & publishes
   -- --------------------------------------------------------------------------
   PERFORM set_config('request.jwt.claims', json_build_object('sub', v_ceo_id, 'role', 'authenticated')::text, true);
+  v_failed := FALSE;
+  BEGIN
+    PERFORM public.publish_event(v_mkt_event_id);
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := TRUE;
+  END;
+  ASSERT v_failed, 'FAIL: CEO must not be able to publish without the publish privilege.';
 
-  -- CEO direct UPDATE must modify 0 rows
-  UPDATE public.events SET title = 'CEO Edited Title' WHERE id = v_mkt_event_id;
-  SELECT COUNT(*) INTO v_count FROM public.events WHERE id = v_mkt_event_id AND title = 'CEO Edited Title';
-  ASSERT v_count = 0, 'FAIL: CEO must NOT be able to edit event content directly.';
-
-  -- CEO reject without comment must fail
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_mkt2_id, 'role', 'authenticated')::text, true);
   v_failed := FALSE;
   BEGIN
     PERFORM public.reject_event(v_mkt_event_id, '   ');
@@ -130,22 +133,42 @@ BEGIN
   END;
   ASSERT v_failed, 'FAIL: Rejecting an event without a comment must fail.';
 
-  -- CEO reject with comment succeeds
   PERFORM public.reject_event(v_mkt_event_id, 'Please clarify the venue details.');
   SELECT status INTO v_status FROM public.events WHERE id = v_mkt_event_id;
   ASSERT v_status = 'REJECTED', 'FAIL: Event status should be REJECTED.';
 
-  -- Marketing returns rejected event to DRAFT and resubmits
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_mkt1_id, 'role', 'authenticated')::text, true);
   PERFORM public.return_rejected_to_draft(v_mkt_event_id);
   PERFORM public.submit_event_for_approval(v_mkt_event_id);
-
-  -- CEO approves and publishes
-  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_ceo_id, 'role', 'authenticated')::text, true);
   PERFORM public.approve_event(v_mkt_event_id, 'Looks great.');
   PERFORM public.publish_event(v_mkt_event_id);
   SELECT status INTO v_status FROM public.events WHERE id = v_mkt_event_id;
-  ASSERT v_status = 'PUBLISHED', 'FAIL: CEO should be able to publish an APPROVED event.';
+  ASSERT v_status = 'PUBLISHED', 'FAIL: Marketing should be able to publish an APPROVED event.';
+
+  -- --------------------------------------------------------------------------
+  -- TEST 4b: Approving an older change request keeps edits made after it
+  -- --------------------------------------------------------------------------
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_ceo_id, 'role', 'authenticated')::text, true);
+  SELECT id INTO v_request_id
+  FROM public.propose_event_change(v_mkt_event_id, '{"title": "Renamed Summit"}'::jsonb, NULL);
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin_id, 'role', 'authenticated')::text, true);
+  UPDATE public.events SET location = 'New Venue' WHERE id = v_mkt_event_id;
+
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', v_mkt1_id, 'role', 'authenticated')::text, true);
+  PERFORM public.approve_change_request(v_request_id, NULL);
+  SELECT COUNT(*) INTO v_count FROM public.events
+  WHERE id = v_mkt_event_id AND title = 'Renamed Summit' AND location = 'New Venue' AND status = 'PUBLISHED';
+  ASSERT v_count = 1, 'FAIL: Approving a change request must not revert later edits.';
+
+  -- --------------------------------------------------------------------------
+  -- TEST 4c: Login is recorded for non-admin roles, without allowing self-escalation
+  -- --------------------------------------------------------------------------
+  PERFORM public.log_auth_event('USER_LOGIN');
+  SELECT COUNT(*) INTO v_count FROM public.profiles WHERE id = v_mkt1_id AND last_login_at IS NOT NULL;
+  ASSERT v_count = 1, 'FAIL: last_login_at must be recorded for Marketing.';
+
+  INSERT INTO public.event_notifications (event_id, recipient_name, recipient_email, subject, sent_by)
+  VALUES (v_mkt_event_id, 'Someone', 'someone@inst.local', 'Test', v_mkt1_id);
 
   -- --------------------------------------------------------------------------
   -- TEST 5: Public (anon) sees ONLY PUBLISHED events and ZERO internal tables
@@ -177,6 +200,17 @@ BEGIN
     v_count := 0;
   END;
   ASSERT v_count = 0, 'FAIL: Public (anon) must not read event_approvals.';
+
+  -- Included names/duties are public; recipient emails and messages are not
+  SELECT COUNT(recipient_name) INTO v_count FROM public.event_notifications WHERE event_id = v_mkt_event_id;
+  ASSERT v_count = 1, 'FAIL: Public (anon) should see included people on published events.';
+  v_failed := FALSE;
+  BEGIN
+    PERFORM recipient_email FROM public.event_notifications;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := TRUE;
+  END;
+  ASSERT v_failed, 'FAIL: Public (anon) must not read recipient emails.';
 
   -- --------------------------------------------------------------------------
   -- TEST 6: Editing a PUBLISHED event by HOO automatically reverts to PENDING_APPROVAL
