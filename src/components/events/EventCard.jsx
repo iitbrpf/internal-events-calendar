@@ -156,7 +156,7 @@ export default function EventCard({
                 }`}
               >
                 <Users className={`h-3.5 w-3.5 ${showIncluded ? 'text-[#fce7f0]' : 'text-[#b85478]'}`} />
-                <span>Included ({includedPeople.length})</span>
+                <span>Duties ({includedPeople.length})</span>
                 <ChevronDown
                   className={`h-3.5 w-3.5 transition-transform ${showIncluded ? 'rotate-180' : ''}`}
                 />
@@ -211,7 +211,7 @@ export default function EventCard({
             className="mt-3 rounded-xl border border-[#e7ebf2] bg-[#f8f9fc] p-3"
           >
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#8a94a6] mb-2">
-              Included People, Teams &amp; Duties
+              People &amp; duties
             </p>
             <div className="flex flex-wrap gap-1.5">
               {includedPeople.map((person) => (
@@ -227,7 +227,7 @@ export default function EventCard({
                   )}
                   {person.duty && (
                     <span className="rounded bg-[#f3f5fa] px-1.5 py-0.5 text-[10px] font-medium text-[#475569]">
-                      Duty: {person.duty}
+                      {person.duty}
                     </span>
                   )}
                 </span>

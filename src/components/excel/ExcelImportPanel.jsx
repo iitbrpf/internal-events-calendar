@@ -92,8 +92,13 @@ export default function ExcelImportPanel({ existingEvents = [], onImported }) {
     if (missingColumns.length > 0 || parsedRows.length === 0) return;
 
     if (mode === 'include_duplicates') {
+      const overwrites = parsedRows.filter((r) => r.isValid && r.isDuplicateExternalIdInDb).length;
       const ok = window.confirm(
-        `This file contains ${summary.duplicates} duplicate event(s).\nAre you sure you want to add/update ALL ${summary.valid} valid rows including duplicates?`
+        `This file contains ${summary.duplicates} duplicate event(s).\nAre you sure you want to add/update ALL ${summary.valid} valid rows including duplicates?${
+          overwrites > 0
+            ? `\n\n${overwrites} existing event(s) will be overwritten and set to ${targetStatus.replace('_', ' ')}. Any that are published will leave the public calendar until published again.`
+            : ''
+        }`
       );
       if (!ok) return;
     } else {

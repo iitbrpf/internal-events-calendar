@@ -12,12 +12,24 @@ export const ROLE_LABELS = Object.freeze({
   MARKETING: 'Marketing',
 });
 
-export const ROLE_HOME_PATH = Object.freeze({
-  SUPER_ADMIN: '/admin',
-  CEO: '/ceo',
-  HEAD_OF_OFFICE: '/head-of-office',
-  MARKETING: '/marketing',
-});
+export const SUGGESTED_DEPARTMENTS = [
+  'Administration',
+  'Executive',
+  'Finance',
+  'Human Resources',
+  'IT',
+  'Marketing',
+  'Operations',
+];
+
+/** First part of addresses used by earlier versions; they redirect to the new ones. */
+export const OLD_ADDRESSES = Object.freeze([
+  'admin',
+  'ceo',
+  'head-of-office',
+  'marketing',
+  'calendar-editor',
+]);
 
 export const SUGGESTED_ROLES = [
   'SUPER_ADMIN',
@@ -30,21 +42,33 @@ export const SUGGESTED_ROLES = [
   'PR Manager',
 ];
 
-/**
- * Determine the best landing route for both standard and custom role names
- * based on the user's dynamic privileges.
- */
+/** Admins get the full dashboard. Everyone else gets the simple event calendar. */
+export function usesAdminDashboard(profile) {
+  if (!profile) return false;
+  if (profile.role === ROLES.SUPER_ADMIN) return true;
+  const perms = resolveUserPermissions(profile);
+  return perms.canManageUsers || perms.canViewAuditLogs;
+}
+
+/** Address segment for staff who have no department yet. */
+export const NO_DEPARTMENT_SLUG = 'staff';
+
+/** "Finance & Accounts" -> "finance-and-accounts" */
+export function getDepartmentSlug(department) {
+  const slug = (department || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || NO_DEPARTMENT_SLUG;
+}
+
+/** Each user's workspace address: `/<department>/<user-id>`. */
 export function getHomePathForProfile(profile) {
   if (!profile) return '/login';
-  if (ROLE_HOME_PATH[profile.role]) {
-    return ROLE_HOME_PATH[profile.role];
-  }
-  const perms = resolveUserPermissions(profile);
-  if (perms.canManageUsers || perms.canViewAuditLogs) return '/admin';
-  if (perms.canApproveOrReject || perms.canPublishEvent || perms.canImportExcel) {
-    return '/marketing';
-  }
-  return '/calendar-editor';
+  return `/${getDepartmentSlug(profile.department)}/${profile.id}`;
 }
 
 export const EVENT_STATUSES = Object.freeze({
@@ -55,6 +79,27 @@ export const EVENT_STATUSES = Object.freeze({
   PUBLISHED: 'PUBLISHED',
   ARCHIVED: 'ARCHIVED',
 });
+
+export const EVENT_CATEGORIES = Object.freeze([
+  'EVENT',
+  'CONFERENCE',
+  'WORKSHOP',
+  'SEMINAR',
+  'SYMPOSIUM',
+  'WEBINAR',
+  'VISIT',
+]);
+
+/**
+ * Category options for a form, always including the event's current category so
+ * editing an imported event never silently changes it.
+ */
+export function getCategoryOptions(currentCategory) {
+  const current = currentCategory?.trim();
+  return current && !EVENT_CATEGORIES.includes(current)
+    ? [...EVENT_CATEGORIES, current]
+    : [...EVENT_CATEGORIES];
+}
 
 export const STATUS_META = Object.freeze({
   DRAFT: { label: 'Draft', bg: 'bg-slate-100', text: 'text-slate-700', dot: 'bg-slate-400' },
@@ -116,7 +161,6 @@ export function getDefaultPermissionsForRole(role) {
         can_view_audit_logs: false,
       };
     case ROLES.MARKETING:
-    default:
       return {
         can_create_events: true,
         can_edit_events: true,
@@ -128,6 +172,9 @@ export function getDefaultPermissionsForRole(role) {
         can_manage_users: false,
         can_view_audit_logs: false,
       };
+    default:
+      // Custom roles have only what an admin ticked, exactly as the database enforces
+      return Object.fromEntries(PRIVILEGE_DEFINITIONS.map(({ key }) => [key, false]));
   }
 }
 

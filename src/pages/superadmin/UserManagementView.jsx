@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   Eye,
   EyeOff,
   Plus,
+  Search,
   ShieldCheck,
   Sliders,
   Trash2,
@@ -22,9 +23,11 @@ import {
 import { fetchJobDomainsWithMembers } from '../../services/domainService';
 import {
   getDefaultPermissionsForRole,
+  getDepartmentSlug,
   PRIVILEGE_DEFINITIONS,
   ROLE_LABELS,
   ROLES,
+  SUGGESTED_DEPARTMENTS,
   SUGGESTED_ROLES,
 } from '../../utils/permissions';
 import { useAuth } from '../../hooks/useAuth';
@@ -40,6 +43,18 @@ const ZERO_PERMISSIONS = Object.freeze({
   can_manage_users: false,
   can_view_audit_logs: false,
 });
+
+const DEPARTMENT_LIST_ID = 'department-suggestions';
+const NO_DEPARTMENT = '__none__';
+
+const compareText = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+
+/** Reuse an existing spelling so "finance" and "Finance" stay one department. */
+function normalizeDepartment(value, knownDepartments) {
+  const typed = value.trim().replace(/\s+/g, ' ');
+  if (!typed) return null;
+  return knownDepartments.find((d) => d.toLowerCase() === typed.toLowerCase()) || typed;
+}
 
 function PrivilegesGrid({ permissions, disabled = false, onToggle }) {
   return (
@@ -70,7 +85,7 @@ function PrivilegesGrid({ permissions, disabled = false, onToggle }) {
   );
 }
 
-function EditUserPrivilegesModal({ user, onClose, onSaved }) {
+function EditUserPrivilegesModal({ user, departments, onClose, onSaved }) {
   const [fullName, setFullName] = useState(user.full_name || '');
   const [department, setDepartment] = useState(user.department || '');
   const [role, setRole] = useState(user.role);
@@ -99,7 +114,7 @@ function EditUserPrivilegesModal({ user, onClose, onSaved }) {
     try {
       const updated = await updateUserProfile(user.id, {
         full_name: fullName.trim(),
-        department: department.trim() || null,
+        department: normalizeDepartment(department, departments),
         role: role.trim(),
         permissions,
       });
@@ -126,7 +141,7 @@ function EditUserPrivilegesModal({ user, onClose, onSaved }) {
               Dynamic Access Control
             </p>
             <h2 className="mt-1 text-xl font-extrabold text-[#1b2e4b]">
-              Edit User Name, Role &amp; Privileges
+              Edit User Role, Department &amp; Privileges
             </h2>
             <p className="mt-0.5 text-xs text-[#64748b]">{user.email}</p>
           </div>
@@ -166,10 +181,16 @@ function EditUserPrivilegesModal({ user, onClose, onSaved }) {
               <label className="block text-xs font-bold text-[#1b2e4b] mb-1">Department</label>
               <input
                 type="text"
+                maxLength={60}
+                list={DEPARTMENT_LIST_ID}
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
+                placeholder="e.g. Finance"
                 className="w-full rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs text-[#1b2e4b]"
               />
+              <p className="mt-1 truncate text-[11px] text-[#64748b]">
+                Workspace address: /{getDepartmentSlug(department)}/{user.id}
+              </p>
             </div>
           </div>
 
@@ -236,7 +257,7 @@ function EditUserPrivilegesModal({ user, onClose, onSaved }) {
               disabled={saving}
               className="rounded-xl bg-[#1b2e4b] px-5 py-2 text-xs font-bold text-white hover:bg-[#2c4368] disabled:opacity-60 cursor-pointer"
             >
-              {saving ? 'Saving...' : 'Save Privileges'}
+              {saving ? 'Saving...' : 'Save Changes'}
             </button>
           </div>
         </form>
@@ -246,13 +267,18 @@ function EditUserPrivilegesModal({ user, onClose, onSaved }) {
 }
 
 export default function UserManagementView() {
-  const { profile: currentAdmin } = useAuth();
+  const { profile: currentAdmin, refreshProfile } = useAuth();
+  // The database only lets a Super Admin change existing profiles
+  const isSuperAdmin = currentAdmin?.role === ROLES.SUPER_ADMIN;
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
   const [editingUser, setEditingUser] = useState(null);
+  const [search, setSearch] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -287,6 +313,59 @@ export default function UserManagementView() {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  const departmentOptions = useMemo(() => {
+    const byKey = new Map();
+    for (const u of users) {
+      const name = (u.department || '').trim();
+      if (name && !byKey.has(name.toLowerCase())) byKey.set(name.toLowerCase(), name);
+    }
+    return [...byKey.values()].sort(compareText);
+  }, [users]);
+
+  const departmentSuggestions = useMemo(() => {
+    const used = new Set(departmentOptions.map((d) => d.toLowerCase()));
+    return [
+      ...departmentOptions,
+      ...SUGGESTED_DEPARTMENTS.filter((d) => !used.has(d.toLowerCase())),
+    ].sort(compareText);
+  }, [departmentOptions]);
+
+  const roleOptions = useMemo(
+    () =>
+      [...new Set(users.map((u) => u.role))].sort((a, b) =>
+        compareText(ROLE_LABELS[a] || a, ROLE_LABELS[b] || b)
+      ),
+    [users]
+  );
+
+  const filteredUsers = useMemo(() => {
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return users.filter((u) => {
+      const department = (u.department || '').trim();
+      if (departmentFilter === NO_DEPARTMENT && department) return false;
+      if (
+        departmentFilter &&
+        departmentFilter !== NO_DEPARTMENT &&
+        department.toLowerCase() !== departmentFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      if (roleFilter && u.role !== roleFilter) return false;
+      const haystack = [u.full_name, u.email, u.role, ROLE_LABELS[u.role], department]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return words.every((word) => haystack.includes(word));
+    });
+  }, [users, search, departmentFilter, roleFilter]);
+
+  const hasFilters = Boolean(search.trim() || departmentFilter || roleFilter);
+  const clearFilters = () => {
+    setSearch('');
+    setDepartmentFilter('');
+    setRoleFilter('');
+  };
 
   const handleToggleActive = async (user) => {
     setError(null);
@@ -331,7 +410,10 @@ export default function UserManagementView() {
     setNotice(null);
     setCreating(true);
     try {
-      const created = await createStaffUser(form);
+      const created = await createStaffUser({
+        ...form,
+        department: normalizeDepartment(form.department, departmentSuggestions),
+      });
       setUsers((prev) => [created, ...prev]);
       setForm({
         full_name: '',
@@ -686,9 +768,11 @@ export default function UserManagementView() {
                 </label>
                 <input
                   type="text"
+                  maxLength={60}
+                  list={DEPARTMENT_LIST_ID}
                   value={form.department}
                   onChange={(e) => setForm({ ...form, department: e.target.value })}
-                  placeholder="e.g. MarCom, Operations, Executive, IT"
+                  placeholder="e.g. Finance, Marketing, Operations, IT"
                   className="w-full rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs text-[#1b2e4b]"
                 />
               </div>
@@ -732,23 +816,92 @@ export default function UserManagementView() {
           </form>
         )}
 
+        <datalist id={DEPARTMENT_LIST_ID}>
+          {departmentSuggestions.map((d) => (
+            <option key={d} value={d} />
+          ))}
+        </datalist>
+
+        {/* Search & Filters */}
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8a94a6]" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by name, email, role or department"
+              aria-label="Search users"
+              className="w-full rounded-xl border border-[#dfe4ed] bg-white py-2 pl-9 pr-3 text-xs text-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none"
+            />
+          </div>
+          <select
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+            aria-label="Filter by department"
+            className="rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs text-[#1b2e4b]"
+          >
+            <option value="">All departments</option>
+            {departmentOptions.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+            <option value={NO_DEPARTMENT}>No department set</option>
+          </select>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            aria-label="Filter by role"
+            className="rounded-xl border border-[#dfe4ed] bg-white px-3 py-2 text-xs text-[#1b2e4b]"
+          >
+            <option value="">All roles</option>
+            {roleOptions.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABELS[r] || r}
+              </option>
+            ))}
+          </select>
+        </div>
+        {!loading && (
+          <p className="mt-2 text-[11px] text-[#64748b]" aria-live="polite">
+            {hasFilters
+              ? `Showing ${filteredUsers.length} of ${users.length} users`
+              : `${users.length} users`}
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="ml-2 font-semibold text-[#b85478] hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </p>
+        )}
+
         {/* Users Table */}
-        <div className="mt-6 overflow-x-auto">
+        <div className="mt-3 overflow-x-auto">
           {loading ? (
             <p className="py-10 text-center text-xs text-[#64748b]">Loading staff accounts...</p>
+          ) : filteredUsers.length === 0 ? (
+            <p className="py-10 text-center text-xs text-[#64748b]">
+              {hasFilters ? 'No users match your search.' : 'No staff accounts yet.'}
+            </p>
           ) : (
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#eef1f6] text-[11px] font-bold uppercase tracking-wider text-[#8a94a6]">
                   <th className="py-3 pr-4">Staff Member</th>
                   <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4">Department</th>
                   <th className="py-3 px-4">Privileges</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 pl-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#eef1f6] text-xs">
-                {users.map((u) => {
+                {filteredUsers.map((u) => {
                   const isSelf = u.id === currentAdmin?.id;
                   const busy = updatingId === u.id;
                   const enabledCount = countEnabledPrivileges(u);
@@ -763,13 +916,24 @@ export default function UserManagementView() {
                             </span>
                           )}
                         </p>
-                        <p className="text-[11px] text-[#64748b]">
-                          {u.email}
-                          {u.department ? ` • ${u.department}` : ''}
-                        </p>
+                        <p className="text-[11px] text-[#64748b]">{u.email}</p>
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-[#1b2e4b]">
                         {ROLE_LABELS[u.role] || u.role}
+                      </td>
+                      <td className="py-3.5 px-4 text-[#1b2e4b]">
+                        {u.department ||
+                          (isSuperAdmin ? (
+                            <button
+                              type="button"
+                              onClick={() => setEditingUser(u)}
+                              className="font-semibold text-[#b85478] hover:underline cursor-pointer"
+                            >
+                              Add department
+                            </button>
+                          ) : (
+                            <span className="text-[#8a94a6]">Not set</span>
+                          ))}
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="rounded-lg bg-[#f3f5fa] px-2.5 py-1 text-[11px] font-bold text-[#1b2e4b]">
@@ -793,39 +957,43 @@ export default function UserManagementView() {
                         </span>
                       </td>
                       <td className="py-3.5 pl-4 text-right whitespace-nowrap space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingUser(u)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#dfe4ed] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#1b2e4b] hover:bg-[#f3f5fa] cursor-pointer"
-                        >
-                          <Sliders className="h-3.5 w-3.5 text-[#b85478]" />
-                          <span>Edit User</span>
-                        </button>
+                        {isSuperAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setEditingUser(u)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#dfe4ed] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#1b2e4b] hover:bg-[#f3f5fa] cursor-pointer"
+                            >
+                              <Sliders className="h-3.5 w-3.5 text-[#b85478]" />
+                              <span>Edit User</span>
+                            </button>
 
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleActive(u)}
-                          className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
-                            u.is_active
-                              ? 'border-rose-200 text-rose-700 hover:bg-rose-50'
-                              : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-                          }`}
-                        >
-                          {u.is_active ? (
-                            <>
-                              <UserX className="h-3.5 w-3.5" />
-                              <span>Deactivate</span>
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="h-3.5 w-3.5" />
-                              <span>Activate</span>
-                            </>
-                          )}
-                        </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleToggleActive(u)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-50 cursor-pointer ${
+                                u.is_active
+                                  ? 'border-rose-200 text-rose-700 hover:bg-rose-50'
+                                  : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                              }`}
+                            >
+                              {u.is_active ? (
+                                <>
+                                  <UserX className="h-3.5 w-3.5" />
+                                  <span>Deactivate</span>
+                                </>
+                              ) : (
+                                <>
+                                  <UserCheck className="h-3.5 w-3.5" />
+                                  <span>Activate</span>
+                                </>
+                              )}
+                            </button>
+                          </>
+                        )}
 
-                        {!isSelf && (
+                        {!isSelf && (isSuperAdmin || u.role !== ROLES.SUPER_ADMIN) && (
                           <button
                             type="button"
                             disabled={busy}
@@ -858,10 +1026,13 @@ export default function UserManagementView() {
       {editingUser && (
         <EditUserPrivilegesModal
           user={editingUser}
+          departments={departmentSuggestions}
           onClose={() => setEditingUser(null)}
           onSaved={(updated) => {
             setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-            setNotice(`Updated role & privileges for ${updated.full_name}.`);
+            setNotice(`Updated ${updated.full_name}.`);
+            // Your own address and menu follow your new department and role at once
+            if (updated.id === currentAdmin?.id) refreshProfile();
           }}
         />
       )}

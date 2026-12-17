@@ -50,6 +50,36 @@ export function downloadImportTemplate() {
   XLSX.writeFile(workbook, 'institutional_events_template.xlsx');
 }
 
+const MONTH_ABBR = [
+  'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+];
+
+/** True only for real calendar dates ('2026-02-31' is rejected). */
+function isRealDateKey(str) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+  if (!match) return false;
+  const [y, m, d] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+/**
+ * Read a workbook. CSV text is decoded here and kept as raw text, because SheetJS
+ * would otherwise read 05/12/2026 as 12 May (US order) and garble UTF-8 characters.
+ */
+function readWorkbook(buffer, fileName = '') {
+  if (!/\.csv$/i.test(fileName)) {
+    return XLSX.read(buffer, { type: 'array', cellDates: false });
+  }
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    text = new TextDecoder('windows-1252').decode(buffer); // Excel's plain "CSV" format
+  }
+  return XLSX.read(text, { type: 'string', raw: true });
+}
+
 function normalizeDateCell(value) {
   if (value === null || value === undefined || value === '') return '';
 
@@ -77,6 +107,14 @@ function normalizeDateCell(value) {
     return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
   }
 
+  // Support 5-Dec-2026 / 5 Dec 26
+  const named = str.match(/^(\d{1,2})[\s-]([a-z]{3})[a-z]*[\s-](\d{4}|\d{2})$/i);
+  const monthIndex = named ? MONTH_ABBR.indexOf(named[2].toLowerCase()) : -1;
+  if (monthIndex >= 0) {
+    const year = named[3].length === 2 ? `20${named[3]}` : named[3];
+    return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${named[1].padStart(2, '0')}`;
+  }
+
   return str;
 }
 
@@ -92,9 +130,13 @@ function normalizeTimeCell(value, fallback) {
   }
 
   const str = String(value).trim();
-  const match = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  const match = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i);
   if (match) {
-    const h = Number(match[1]);
+    let h = Number(match[1]);
+    if (match[3]) {
+      if (h < 1 || h > 12) return str;
+      h = (h % 12) + (match[3].toLowerCase() === 'pm' ? 12 : 0);
+    }
     const m = Number(match[2]);
     if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
@@ -119,7 +161,7 @@ function buildEventSignature(title, startDateKey, endDateKey) {
  */
 export async function parseAndValidateSpreadsheet(file, existingEvents = []) {
   const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array', cellDates: false });
+  const workbook = readWorkbook(buffer, file.name);
   const firstSheetName = workbook.SheetNames[0];
   if (!firstSheetName) {
     throw new Error('The uploaded workbook contains no sheets.');
@@ -171,14 +213,16 @@ export async function parseAndValidateSpreadsheet(file, existingEvents = []) {
     const registration_url = String(normalized.registration_url ?? '').trim() || null;
     const event_page_url = String(normalized.event_page_url ?? '').trim() || null;
 
+    const datesValid = isRealDateKey(start_date) && isRealDateKey(end_date);
+
     const errors = [];
     if (!title) errors.push('Title is required');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start_date)) errors.push('Invalid start_date (use YYYY-MM-DD)');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(end_date)) errors.push('Invalid end_date (use YYYY-MM-DD)');
+    if (!isRealDateKey(start_date)) errors.push('Invalid start_date (use YYYY-MM-DD)');
+    if (!isRealDateKey(end_date)) errors.push('Invalid end_date (use YYYY-MM-DD)');
     if (!/^\d{2}:\d{2}$/.test(start_time)) errors.push('Invalid start_time (use HH:MM)');
     if (!/^\d{2}:\d{2}$/.test(end_time)) errors.push('Invalid end_time (use HH:MM)');
 
-    if (/^\d{4}-\d{2}-\d{2}$/.test(start_date) && /^\d{4}-\d{2}-\d{2}$/.test(end_date)) {
+    if (datesValid) {
       const startIso = combineIstDateTimeToIso(start_date, start_time);
       const endIso = combineIstDateTimeToIso(end_date, end_time);
       if (new Date(endIso).getTime() < new Date(startIso).getTime()) {
@@ -194,15 +238,15 @@ export async function parseAndValidateSpreadsheet(file, existingEvents = []) {
 
     const isDuplicateExternalIdInDb = Boolean(extLower && existingExternalIds.has(extLower));
     const isDuplicateContentInDb = Boolean(
-      title && /^\d{4}-\d{2}-\d{2}$/.test(start_date) && /^\d{4}-\d{2}-\d{2}$/.test(end_date) && existingSignatures.has(sig)
+      title && datesValid && existingSignatures.has(sig)
     );
     const isDuplicateInFile = Boolean(
       (extLower && seenExternalIds.has(extLower)) ||
-      (title && /^\d{4}-\d{2}-\d{2}$/.test(start_date) && seenSignatures.has(sig))
+      (title && datesValid && seenSignatures.has(sig))
     );
 
     if (extLower) seenExternalIds.add(extLower);
-    if (title && /^\d{4}-\d{2}-\d{2}$/.test(start_date)) seenSignatures.add(sig);
+    if (title && datesValid) seenSignatures.add(sig);
 
     const isDuplicate = isDuplicateExternalIdInDb || isDuplicateContentInDb || isDuplicateInFile;
     let duplicateReason = null;

@@ -121,7 +121,7 @@ export default function EventCalendar({
             if (isHighlightedRange && !isSelected) {
               cellClasses += ' ring-2 ring-[#b85478] ring-offset-1';
             } else if (isToday && !isSelected) {
-              cellClasses += ' ring-1.5 ring-[#1b2e4b]/45 font-bold';
+              cellClasses += ' ring-2 ring-[#1b2e4b]/45 font-bold';
             }
 
             return (

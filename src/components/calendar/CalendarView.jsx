@@ -87,8 +87,11 @@ export default function CalendarView({
   const handleSelectEvent = (event) => {
     setHighlightedEventId((prev) => (prev === event.id ? null : event.id));
 
+    // Already visible in this month (e.g. an event that began last month): stay put
+    if (eventOverlapsMonth(event, year, month)) return;
+
     const startParts = getDatePartsInTimeZone(event.start_date);
-    if (startParts && (startParts.year !== year || startParts.month - 1 !== month)) {
+    if (startParts) {
       setYear(startParts.year);
       setMonth(startParts.month - 1);
     }

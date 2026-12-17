@@ -12,8 +12,23 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { sendPasswordResetEmail } from '../../services/authService';
+import {
+  getMicrosoftSignInError,
+  sendPasswordResetEmail,
+  signInWithMicrosoft,
+} from '../../services/authService';
 import { getHomePathForProfile } from '../../utils/permissions';
+
+function MicrosoftLogo() {
+  return (
+    <svg viewBox="0 0 21 21" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
+      <path fill="#f25022" d="M0 0h10v10H0z" />
+      <path fill="#7fba00" d="M11 0h10v10H11z" />
+      <path fill="#00a4ef" d="M0 11h10v10H0z" />
+      <path fill="#ffb900" d="M11 11h10v10H11z" />
+    </svg>
+  );
+}
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -24,7 +39,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState(null);
+  const [openingMicrosoft, setOpeningMicrosoft] = useState(false);
+  const [error, setError] = useState(getMicrosoftSignInError);
   const [successMsg, setSuccessMsg] = useState(null);
 
   useEffect(() => {
@@ -32,6 +48,35 @@ export default function LoginPage() {
       navigate(getHomePathForProfile(profile), { replace: true });
     }
   }, [authLoading, profile, navigate]);
+
+  // Drop the error details from the address so a refresh does not show them again
+  useEffect(() => {
+    if (/[?#&]error=/.test(window.location.href)) {
+      navigate('/login', { replace: true });
+    }
+  }, [navigate]);
+
+  // Coming back from Microsoft with the browser's Back button restores this page as it was
+  useEffect(() => {
+    const reset = (e) => {
+      if (e.persisted) setOpeningMicrosoft(false);
+    };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
+
+  const handleMicrosoft = async () => {
+    setError(null);
+    setSuccessMsg(null);
+    clearAuthNotice();
+    setOpeningMicrosoft(true);
+    try {
+      await signInWithMicrosoft();
+    } catch (err) {
+      setError(err.message);
+      setOpeningMicrosoft(false);
+    }
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -163,7 +208,7 @@ export default function LoginPage() {
               </h1>
               <p className="mt-1.5 text-xs leading-relaxed text-[#5f6c80]">
                 {mode === 'login'
-                  ? 'Sign in with your pre-provisioned institutional account.'
+                  ? 'Sign in with your work account.'
                   : 'Enter your institutional email address to receive a secure password reset link.'}
               </p>
             </div>
@@ -189,85 +234,103 @@ export default function LoginPage() {
             )}
 
             {mode === 'login' ? (
-              <form onSubmit={handleLogin} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="email"
-                    className="block text-xs font-bold text-[#1b2e4b] mb-1.5"
-                  >
-                    Email Address
-                  </label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a6]" />
-                    <input
-                      id="email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@organization.edu"
-                      className="w-full rounded-xl border border-[#dfe4ed] bg-[#fafbfd] py-2.5 pl-10 pr-3.5 text-sm text-[#1b2e4b] placeholder:text-[#9aa5b6] focus:border-[#1b2e4b] focus:bg-white focus:outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label
-                      htmlFor="password"
-                      className="block text-xs font-bold text-[#1b2e4b]"
-                    >
-                      Password
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode('forgot');
-                        setError(null);
-                        setSuccessMsg(null);
-                      }}
-                      className="text-xs font-bold text-[#b85478] hover:text-[#963f5f] cursor-pointer"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a6]" />
-                    <input
-                      id="password"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      className="w-full rounded-xl border border-[#dfe4ed] bg-[#fafbfd] py-2.5 pl-10 pr-10 text-sm text-[#1b2e4b] placeholder:text-[#9aa5b6] focus:border-[#1b2e4b] focus:bg-white focus:outline-none transition-colors"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      title={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#8a94a6] hover:text-[#1b2e4b] transition-colors cursor-pointer"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
+              <>
                 <button
-                  type="submit"
-                  disabled={submitting}
-                  className="mt-2 w-full rounded-xl bg-[#1b2e4b] py-3 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#2c4368] active:scale-[0.99] disabled:opacity-60 cursor-pointer"
+                  type="button"
+                  disabled={openingMicrosoft || authLoading}
+                  onClick={handleMicrosoft}
+                  className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#8c8c8c] bg-white py-3 text-sm font-semibold text-[#5e5e5e] hover:bg-[#f8f9fc] disabled:opacity-60 cursor-pointer"
                 >
-                  {submitting ? 'Signing in...' : 'Sign In'}
+                  <MicrosoftLogo />
+                  <span>{openingMicrosoft ? 'Opening Microsoft...' : 'Sign in with Microsoft'}</span>
                 </button>
-              </form>
+
+                <div className="my-5 flex items-center gap-3 text-xs text-[#64748b]">
+                  <span className="h-px flex-1 bg-[#e5e9f0]" />
+                  or use your password
+                  <span className="h-px flex-1 bg-[#e5e9f0]" />
+                </div>
+
+                <form onSubmit={handleLogin} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="email"
+                      className="block text-xs font-bold text-[#1b2e4b] mb-1.5"
+                    >
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a6]" />
+                      <input
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="name@organization.edu"
+                        className="w-full rounded-xl border border-[#dfe4ed] bg-[#fafbfd] py-2.5 pl-10 pr-3.5 text-sm text-[#1b2e4b] placeholder:text-[#9aa5b6] focus:border-[#1b2e4b] focus:bg-white focus:outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="password"
+                        className="block text-xs font-bold text-[#1b2e4b]"
+                      >
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('forgot');
+                          setError(null);
+                          setSuccessMsg(null);
+                        }}
+                        className="text-xs font-bold text-[#b85478] hover:text-[#963f5f] cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a94a6]" />
+                      <input
+                        id="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        className="w-full rounded-xl border border-[#dfe4ed] bg-[#fafbfd] py-2.5 pl-10 pr-10 text-sm text-[#1b2e4b] placeholder:text-[#9aa5b6] focus:border-[#1b2e4b] focus:bg-white focus:outline-none transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        title={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#8a94a6] hover:text-[#1b2e4b] transition-colors cursor-pointer"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="mt-2 w-full rounded-xl bg-[#1b2e4b] py-3 text-sm font-bold text-white shadow-xs transition-all hover:bg-[#2c4368] active:scale-[0.99] disabled:opacity-60 cursor-pointer"
+                  >
+                    {submitting ? 'Signing in...' : 'Sign In'}
+                  </button>
+                </form>
+              </>
             ) : (
               <form onSubmit={handleForgotPassword} className="space-y-4">
                 <div>

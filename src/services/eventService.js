@@ -183,6 +183,19 @@ export async function publishEvent(eventId) {
 }
 
 /**
+ * Create (no eventId) or change an event and put it live in one step.
+ * Needs the publish privilege; only the fields in `values` are changed.
+ */
+export async function saveAndPublishEvent(values, eventId = null) {
+  const { data, error } = await supabase.rpc('save_and_publish_event', {
+    p_values: values,
+    p_event_id: eventId,
+  });
+  if (error) throw new Error(error.message || 'Failed to publish event.');
+  return data;
+}
+
+/**
  * Change Request Queue (Option A):
  * Keeps PUBLISHED events live while edits by PIC/CEO are reviewed by Marketing/Super Admin.
  */
